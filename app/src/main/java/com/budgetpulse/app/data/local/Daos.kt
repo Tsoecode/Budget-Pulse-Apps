@@ -139,6 +139,15 @@ interface RatesDao {
 }
 
 @Dao
+interface CurrencyConversionDao {
+    @Query("SELECT * FROM currency_conversion_marker WHERE id = 1")
+    suspend fun marker(): CurrencyConversionMarkerEntity?
+
+    @Insert(onConflict = OnConflictStrategy.REPLACE)
+    suspend fun setMarker(marker: CurrencyConversionMarkerEntity)
+}
+
+@Dao
 interface NotificationDao {
     @Query("SELECT * FROM notifications ORDER BY timestamp DESC, id DESC LIMIT 100")
     fun observeAll(): Flow<List<NotificationEntity>>

@@ -10,9 +10,10 @@ import androidx.sqlite.db.SupportSQLiteDatabase
 @Database(
     entities = [
         AccountEntity::class, TransactionEntity::class, BudgetEntity::class,
-        GoalEntity::class, NewsEntity::class, RatesCacheEntity::class, NotificationEntity::class
+        GoalEntity::class, NewsEntity::class, RatesCacheEntity::class, NotificationEntity::class,
+        CurrencyConversionMarkerEntity::class
     ],
-    version = 4,
+    version = 5,
     exportSchema = false
 )
 abstract class AppDatabase : RoomDatabase() {
@@ -23,6 +24,7 @@ abstract class AppDatabase : RoomDatabase() {
     abstract fun newsDao(): NewsDao
     abstract fun ratesDao(): RatesDao
     abstract fun notificationDao(): NotificationDao
+    abstract fun currencyConversionDao(): CurrencyConversionDao
 
     companion object {
         /** v1 -> v2: adds the notifications table. Existing transactions, accounts, limits and goals are untouched. */
@@ -78,9 +80,16 @@ abstract class AppDatabase : RoomDatabase() {
             }
         }
 
+        /** v4 -> v5: durable marker committed atomically with converted monetary rows. */
+        val MIGRATION_4_5 = object : Migration(4, 5) {
+            override fun migrate(db: SupportSQLiteDatabase) {
+                db.execSQL("CREATE TABLE IF NOT EXISTS currency_conversion_marker (id INTEGER NOT NULL PRIMARY KEY, operationId TEXT NOT NULL)")
+            }
+        }
+
         fun build(context: Context): AppDatabase =
             Room.databaseBuilder(context, AppDatabase::class.java, "budgetpulse.db")
-                .addMigrations(MIGRATION_1_2, MIGRATION_2_3, MIGRATION_3_4)
+                .addMigrations(MIGRATION_1_2, MIGRATION_2_3, MIGRATION_3_4, MIGRATION_4_5)
                 .build()
     }
 }

@@ -21,8 +21,8 @@ import kotlinx.coroutines.withContext
 import java.util.concurrent.TimeUnit
 
 /**
- * One e-mail check. When it is done it schedules the next one, so the chosen interval can be 10 minutes
- * (WorkManager's periodic jobs cannot go below 15). Android may delay a run while the phone is idle (Doze).
+ * One e-mail check. When it is done it schedules the next one. The selected interval is best-effort:
+ * Android may delay work while idle, under battery restrictions, or until network constraints are met.
  */
 class EmailSyncWorker(context: Context, params: WorkerParameters) : CoroutineWorker(context, params) {
     companion object {
@@ -37,12 +37,13 @@ class EmailSyncWorker(context: Context, params: WorkerParameters) : CoroutineWor
         val container = (applicationContext as BudgetPulseApp).container
         if (inputData.getBoolean(KEY_MANUAL, false)) {
             val recoveryMonth = inputData.getBoolean(KEY_RECOVERY_MONTH, false)
-            val requestedDays = inputData.getInt(KEY_REQUESTED_DAYS, 7)
+            val requestedDays = com.budgetpulse.app.domain.logic.InitialSyncRange.fromDays(
+                inputData.getInt(KEY_REQUESTED_DAYS, 7)
+            ).days
             if (!recoveryMonth) {
                 container.userPreferences.setManualScanOriginalDays(requestedDays)
             }
-            container.userPreferences.setInitialScanDays(requestedDays)
-            val result = container.emailImportRepository.sync(allowInitialScan = true)
+            val result = container.emailImportRepository.sync(allowInitialScan = true, lookbackDays = requestedDays)
             if (result.error != null || result.waitingForRates > 0) {
                 container.userPreferences.setManualEmailScanPending(false)
                 container.userPreferences.setManualScanAttempt(0)
@@ -71,13 +72,26 @@ class EmailSyncWorker(context: Context, params: WorkerParameters) : CoroutineWor
             ))
         }
         val slot = inputData.getString(EmailSyncScheduler.KEY_SLOT) ?: EmailSyncScheduler.SLOT_A
-        try {
-            val result = container.emailImportRepository.sync(allowInitialScan = false)
-            AppLog.i(AppLog.EMAIL, "background sync: ${result.summary}")
+        val result = try {
+            container.emailImportRepository.sync(allowInitialScan = false).also {
+                AppLog.i(AppLog.EMAIL, "background sync finished; success=${it.error == null}")
+            }
+        } catch (cancelled: kotlinx.coroutines.CancellationException) {
+            throw cancelled
+        } catch (e: Exception) {
+            AppLog.e(AppLog.EMAIL, "background sync failed unexpectedly", e)
+            null
         } finally {
-            withContext(NonCancellable) { EmailSyncScheduler.scheduleNext(applicationContext, container.userPreferences, slot) }
+            // Schedule the next pass even if this one fails; that scheduled pass is the bounded retry.
+            runCatching {
+                withContext(NonCancellable) {
+                    EmailSyncScheduler.scheduleNext(applicationContext, container.userPreferences, slot)
+                }
+            }.onFailure { AppLog.e(AppLog.EMAIL, "could not enqueue next email check", it) }
         }
-        return Result.success()
+        return if (result?.error == null) Result.success() else Result.failure(
+            workDataOf(KEY_SUMMARY to result.error)
+        )
     }
 }
 
@@ -89,11 +103,12 @@ object EmailSyncScheduler {
     private const val LEGACY_PERIODIC = "email-import-sync"
 
     fun enqueueManualScan(context: Context, requestedDays: Int) {
+        val safeDays = com.budgetpulse.app.domain.logic.InitialSyncRange.fromDays(requestedDays).days
         val request = OneTimeWorkRequestBuilder<EmailSyncWorker>()
             .setInputData(workDataOf(
                 EmailSyncWorker.KEY_MANUAL to true,
                 EmailSyncWorker.KEY_RECOVERY_MONTH to false,
-                EmailSyncWorker.KEY_REQUESTED_DAYS to requestedDays
+                EmailSyncWorker.KEY_REQUESTED_DAYS to safeDays
             ))
             .setConstraints(Constraints.Builder().setRequiredNetworkType(NetworkType.CONNECTED).build())
             .build()

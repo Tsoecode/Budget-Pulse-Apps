@@ -20,26 +20,26 @@ class BudgetRepository(private val budgetDao: BudgetDao, private val goalDao: Go
 
     suspend fun setLimit(category: Category, limit: Double) {
         budgetDao.upsert(BudgetEntity(category, limit))
-        AppLog.d(AppLog.DB, "UPSERT budget $category=$limit")
+        AppLog.d(AppLog.DB, "Budget limit updated")
     }
 
     suspend fun removeLimit(category: Category) {
         budgetDao.delete(category)
-        AppLog.d(AppLog.DB, "DELETE budget $category")
+        AppLog.d(AppLog.DB, "Budget limit deleted")
     }
 
     suspend fun addGoal(goal: SavingsGoal) {
-        val id = goalDao.insert(goal.toEntity())
-        AppLog.d(AppLog.DB, "INSERT goal id=$id name=${goal.name}")
+        goalDao.insert(goal.toEntity())
+        AppLog.d(AppLog.DB, "Savings goal inserted")
     }
 
     suspend fun updateGoal(goal: SavingsGoal) {
         goalDao.update(goal.toEntity())
-        AppLog.d(AppLog.DB, "UPDATE goal id=${goal.id} saved=${goal.saved}")
+        AppLog.d(AppLog.DB, "Savings goal updated")
     }
 
     suspend fun deleteGoal(id: Long) {
         goalDao.deleteById(id)
-        AppLog.d(AppLog.DB, "DELETE goal id=$id")
+        AppLog.d(AppLog.DB, "Savings goal deleted")
     }
 }

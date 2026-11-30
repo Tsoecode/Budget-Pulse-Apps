@@ -77,6 +77,12 @@ data class RatesCacheEntity(
     val fetchedAtMillis: Long
 )
 
+@Entity(tableName = "currency_conversion_marker")
+data class CurrencyConversionMarkerEntity(
+    @PrimaryKey val id: Int = 1,
+    val operationId: String
+)
+
 @Entity(tableName = "notifications")
 data class NotificationEntity(
     @PrimaryKey(autoGenerate = true) val id: Long = 0,

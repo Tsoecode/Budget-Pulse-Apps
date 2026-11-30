@@ -42,6 +42,9 @@ class BudgetPulseApp : Application(), ImageLoaderFactory {
         // Background e-mail checks: restart the chain when the user changes the switch / interval (skip the
         // initial value), and make sure one is queued at start.
         container.applicationScope.launch {
+            container.currencyConversionRepository.reconcilePending().onFailure {
+                AppLog.e(AppLog.DB, "pending currency conversion recovery is still required", it)
+            }
             val initial = container.userPreferences.prefs.first()
             withContext(Dispatchers.IO) {
                 EmailSyncScheduler.ensureScheduled(this@BudgetPulseApp, initial.emailImportEnabled, initial.lastEmailSyncAt > 0L)

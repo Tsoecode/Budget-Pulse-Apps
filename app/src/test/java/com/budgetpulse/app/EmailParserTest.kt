@@ -124,9 +124,44 @@ class EmailParserTest {
     }
 
     @Test
-    fun fallsBackToSubject_whenNoMerchantFound() {
+    fun fallsBackToSubject_withoutAddingEllipsis() {
         val p = EmailParser.parse(mail("Debit notification", "Debit Rp 10.000 berhasil."))
         assertNotNull(p)
         assertEquals("Debit notification", p!!.description)
+        assertFalse(p.description.endsWith("..."))
+    }
+
+    @Test
+    fun ambiguousDirectionAndMultipleAmountsAreRejected() {
+        assertNull(EmailParser.parse(mail("Transfer", "Dana masuk Rp 50.000, lalu pembayaran berhasil Rp 20.000.")))
+        assertNull(EmailParser.parse(mail("Debit", "Debit Rp 10.000 dan transfer Rp 90.000.")))
+    }
+
+    @Test
+    fun directionNearUniqueAmountWinsWhenOtherEventIsInSeparateSentence() {
+        val p = EmailParser.parse(mail("Transaction alert", "A refund was declined. Payment successful USD 12.00 at Corner Shop."))
+        assertNotNull(p)
+        assertEquals(TxType.EXPENSE, p!!.type)
+        assertEquals(12.0, p.amount, 0.001)
+    }
+
+    @Test
+    fun malformedAmountIsRejectedSafely() {
+        assertNull(EmailParser.parse(mail("Debit", "Pembayaran berhasil Rp 1,,25.")))
+        assertNull(EmailParser.parse(mail("Debit", "Pembayaran berhasil Rp -125.")))
+    }
+
+    @Test
+    fun longDescriptionIsTruncatedWithEllipsisOnlyWhenNeeded() {
+        val p = EmailParser.parse(mail("Payment alert", "Payment successful USD 10.00 merchant: North Star Holdings Group Limited Outlet."))
+        assertNotNull(p)
+        assertEquals("North Star Holdings Group Limited...", p!!.description)
+    }
+
+    @Test
+    fun missingSubjectUsesSafeFallbackDescription() {
+        val p = EmailParser.parse(mail("", "Debit Rp 10.000 berhasil."))
+        assertNotNull(p)
+        assertEquals("Bank transaction", p!!.description)
     }
 }

@@ -70,7 +70,8 @@ object EmailParser {
             "supermarket", "hypermart", "superindo", "giant", "lotus", "aeon", "mydin", "7-eleven", "familymart",
             "CK", "kk mart", "toko"),
         Category.BILLS to listOf("pln", "listrik", "pdam", "telkom", "indihome", "internet", "pulsa", "wifi", "bpjs",
-            "insurance", "asuransi", "tnb", "unifi", "astro", "utility", "tagihan listrik", "water bill"),
+            "insurance", "asuransi", "tnb", "unifi", "astro", "utility", "tagihan listrik", "water bill", "indosat", "telkomsel",
+            "XL"),
         Category.ENTERTAINMENT to listOf("netflix", "spotify", "steam", "cinema", "bioskop", "xxi", "cgv", "youtube", "disney"),
         Category.HEALTH to listOf("hospital", "rumah sakit", "clinic", "klinik", "pharmacy", "apotek", "kimia farma", "watsons"),
         Category.EDUCATION to listOf("university", "universitas", "tuition", "school", "sekolah", "udemy", "coursera", "kuliah"),
@@ -95,14 +96,21 @@ object EmailParser {
 
         if (EXCLUDE.any { lower.contains(it) }) return null
 
-        val type = detectType(lower) ?: return null
-        val (amount, currency) = extractAmount(rawText) ?: return null
-        if (amount <= 0.0) return null
+        val amountHit = extractAmount(rawText) ?: return null
+        if (amountHit.value <= 0.0) return null
+        val localType = detectType(sentenceContext(lower, amountHit.start))
+        val type = localType ?: detectType(lower) ?: return null
 
         val merchant = extractMerchant(rawText)
-        val description = (merchant ?: subject).replace(Regex("\\s+"), " ").trim().split(" ").take(5).joinToString(" ") + "..."
+        val descriptionSource = (merchant ?: subject).replace(Regex("\\s+"), " ").trim().ifBlank { "Bank transaction" }
+        val descriptionWords = descriptionSource.split(" ")
+        val description = if (descriptionWords.size > 5) {
+            descriptionWords.take(5).joinToString(" ") + "..."
+        } else {
+            descriptionSource
+        }
         val category = guessCategory(type, (merchant ?: "") + " " + subject + " " + email.body.take(300))
-        return ParsedTransaction(type, amount, currency, description, category)
+        return ParsedTransaction(type, amountHit.value, amountHit.currency, description, category)
     }
 
     // ---------- direction ----------
@@ -112,16 +120,17 @@ object EmailParser {
 
         val strongIn = firstIndex(text, STRONG_INCOME)
         val strongOut = firstIndex(text, STRONG_EXPENSE)
-        if (strongIn >= 0 && strongOut < 0) return TxType.INCOME
-        if (strongOut >= 0 && strongIn < 0) return TxType.EXPENSE
-        if (strongIn >= 0 && strongOut >= 0) return if (strongIn < strongOut) TxType.INCOME else TxType.EXPENSE
+        // A message can quote an earlier transaction or include both a debit and a credit.
+        // Without a reliable way to associate a specific amount with one direction, skip it.
+        if (strongIn >= 0 && strongOut >= 0) return null
+        if (strongIn >= 0) return TxType.INCOME
+        if (strongOut >= 0) return TxType.EXPENSE
 
         val weakIn = firstIndex(text, WEAK_INCOME)
         val weakOut = firstIndex(text, WEAK_EXPENSE)
         return when {
             weakIn >= 0 && weakOut < 0 -> TxType.INCOME
             weakOut >= 0 && weakIn < 0 -> TxType.EXPENSE
-            weakIn >= 0 && weakOut >= 0 -> if (weakIn < weakOut) TxType.INCOME else TxType.EXPENSE
             else -> null
         }
     }
@@ -129,10 +138,18 @@ object EmailParser {
     private fun firstIndex(text: String, words: List<String>): Int =
         words.map { text.indexOf(it) }.filter { it >= 0 }.minOrNull() ?: -1
 
+    /** Returns the punctuation-delimited text containing the selected amount. */
+    private fun sentenceContext(text: String, index: Int): String {
+        val boundaries = charArrayOf('.', '!', '?', ';', '\n', '\r')
+        val start = text.substring(0, index).indexOfLast { it in boundaries } + 1
+        val end = text.indexOfAny(boundaries, startIndex = index).let { if (it < 0) text.length else it }
+        return text.substring(start, end)
+    }
+
     // ---------- amount ----------
     private data class AmountHit(val start: Int, val value: Double, val currency: String?)
 
-    private fun extractAmount(text: String): Pair<Double, String?>? {
+    private fun extractAmount(text: String): AmountHit? {
         val hits = mutableListOf<AmountHit>()
         CURRENCY_PREFIX.findAll(text).forEach { m ->
             parseAmount(m.groupValues[2])?.let { hits += AmountHit(m.range.first, it, normaliseCurrency(m.groupValues[1])) }
@@ -149,14 +166,18 @@ object EmailParser {
         }.sortedBy { it.start }
         if (usable.isEmpty()) return null
 
-        val labelled = AMOUNT_LABELS.firstNotNullOfOrNull { label ->
-            usable.firstOrNull { h ->
-                val ctx = lower.substring(maxOf(0, h.start - 50), h.start)
-                ctx.contains(label)
-            }
+        val labelledHits = usable.filter { h ->
+            val ctx = lower.substring(maxOf(0, h.start - 50), h.start)
+            AMOUNT_LABELS.any { ctx.contains(it) }
         }
-        val chosen = labelled ?: usable.first()
-        return chosen.value to chosen.currency
+        val candidates = when {
+            labelledHits.size == 1 -> labelledHits
+            labelledHits.size > 1 -> return null
+            usable.size == 1 -> usable
+            else -> return null
+        }
+        val chosen = candidates.single()
+        return chosen
     }
 
     private fun normaliseCurrency(raw: String): String? = when (raw.lowercase().trimEnd('.')) {
@@ -178,7 +199,9 @@ object EmailParser {
      */
     fun parseAmount(raw: String): Double? {
         val s = raw.trim()
-        if (s.isEmpty()) return null
+        if (s.isEmpty() || !s.matches(Regex("[0-9][0-9.,]*")) || s.any { it.isWhitespace() }) return null
+        if (s.any { it == ',' || it == '.' } &&
+            (s.contains(",,") || s.contains("..") || s.contains(",.") || s.contains(".,"))) return null
         val lastDot = s.lastIndexOf('.')
         val lastComma = s.lastIndexOf(',')
         val normalised = when {

@@ -22,6 +22,8 @@ private val Context.dataStore by preferencesDataStore(name = "user_prefs")
 
 enum class ThemeMode(val label: String) { SYSTEM("System default"), LIGHT("Light"), DARK("Dark") }
 
+data class PendingCurrencyConversion(val operationId: String, val from: String, val to: String, val factor: Double)
+
 data class UserPrefs(
     val isLoggedIn: Boolean = false,
     val userName: String = "",
@@ -39,7 +41,9 @@ data class UserPrefs(
     val emailIntervalMinutes: Int = SyncInterval.DEFAULT.minutes,
     val initialScanDays: Int = InitialSyncRange.DEFAULT.days,
     val lastEmailSyncAt: Long = 0L,
-    val lastEmailSyncMessage: String = ""
+    val lastEmailSyncMessage: String = "",
+    val lastEmailAttemptAt: Long = 0L,
+    val lastEmailAttemptMessage: String = ""
 )
 
 /** Jetpack DataStore wrapper: preferences (theme, currency, savings target) + e-mail import settings. */
@@ -52,6 +56,10 @@ class UserPreferencesRepository(private val context: Context) {
         val CURRENCY = stringPreferencesKey("currency")
         val THEME = stringPreferencesKey("theme_mode")
         val SAVINGS_TARGET = doublePreferencesKey("monthly_savings_target")
+        val CONVERSION_OPERATION = stringPreferencesKey("currency_conversion_operation")
+        val CONVERSION_FROM = stringPreferencesKey("currency_conversion_from")
+        val CONVERSION_TO = stringPreferencesKey("currency_conversion_to")
+        val CONVERSION_FACTOR = doublePreferencesKey("currency_conversion_factor")
         val MAIL_ENABLED = booleanPreferencesKey("mail_enabled")
         val MAIL_HOST = stringPreferencesKey("mail_host")
         val MAIL_USER = stringPreferencesKey("mail_user")
@@ -62,6 +70,8 @@ class UserPreferencesRepository(private val context: Context) {
         val MAIL_INITIAL_SCAN_DAYS = intPreferencesKey("mail_initial_scan_days")
         val MAIL_LAST_SYNC = longPreferencesKey("mail_last_sync")
         val MAIL_LAST_MSG = stringPreferencesKey("mail_last_msg")
+        val MAIL_LAST_ATTEMPT = longPreferencesKey("mail_last_attempt")
+        val MAIL_LAST_ATTEMPT_MSG = stringPreferencesKey("mail_last_attempt_msg")
         val MAIL_MANUAL_SCAN_PENDING = booleanPreferencesKey("mail_manual_scan_pending")
         val MAIL_MANUAL_SCAN_ATTEMPT = intPreferencesKey("mail_manual_scan_attempt")
         val MAIL_MANUAL_SCAN_ORIGINAL_DAYS = intPreferencesKey("mail_manual_scan_original_days")
@@ -87,7 +97,9 @@ class UserPreferencesRepository(private val context: Context) {
             emailIntervalMinutes = SyncInterval.fromMinutes(this[Keys.MAIL_INTERVAL] ?: SyncInterval.DEFAULT.minutes).minutes,
             initialScanDays = this[Keys.MAIL_INITIAL_SCAN_DAYS] ?: InitialSyncRange.DEFAULT.days,
             lastEmailSyncAt = this[Keys.MAIL_LAST_SYNC] ?: 0L,
-            lastEmailSyncMessage = this[Keys.MAIL_LAST_MSG] ?: ""
+            lastEmailSyncMessage = this[Keys.MAIL_LAST_MSG] ?: "",
+            lastEmailAttemptAt = this[Keys.MAIL_LAST_ATTEMPT] ?: 0L,
+            lastEmailAttemptMessage = this[Keys.MAIL_LAST_ATTEMPT_MSG] ?: ""
         )
     }
 
@@ -98,7 +110,7 @@ class UserPreferencesRepository(private val context: Context) {
             it[Keys.CURRENCY] = currency
             it[Keys.LOGGED_IN] = true
         }
-        AppLog.i(AppLog.STATE, "onboarding complete, currency=$currency")
+        AppLog.i(AppLog.STATE, "onboarding completed")
     }
 
     /** Edit the account shown in Settings (name + e-mail). Nothing else is touched. */
@@ -122,25 +134,64 @@ class UserPreferencesRepository(private val context: Context) {
 
     suspend fun setCurrency(code: String) {
         context.dataStore.edit { it[Keys.CURRENCY] = code }
-        AppLog.d(AppLog.STATE, "currency -> $code")
+        AppLog.d(AppLog.STATE, "currency preference updated")
     }
 
     /**
      * Last step of a currency switch (the database rows were already converted): store the new currency and
      * convert the monthly savings target, in ONE DataStore edit so the two can never disagree.
      */
-    suspend fun applyCurrencyConversion(newCurrency: String, factor: Double) {
-        context.dataStore.edit {
-            val oldTarget = it[Keys.SAVINGS_TARGET] ?: 0.0
-            it[Keys.SAVINGS_TARGET] = CurrencyConversion.convert(oldTarget, factor, newCurrency)
-            it[Keys.CURRENCY] = newCurrency
+    /** Persist conversion intent before touching Room, so an interrupted operation can be resumed. */
+    suspend fun beginCurrencyConversion(pending: PendingCurrencyConversion) {
+        context.dataStore.edit { values ->
+            val existing = values.pendingConversion()
+            require(existing == null || existing.operationId == pending.operationId) {
+                "A previous currency conversion is still awaiting recovery."
+            }
+            values[Keys.CONVERSION_OPERATION] = pending.operationId
+            values[Keys.CONVERSION_FROM] = pending.from
+            values[Keys.CONVERSION_TO] = pending.to
+            values[Keys.CONVERSION_FACTOR] = pending.factor
         }
-        AppLog.i(AppLog.STATE, "currency converted -> $newCurrency (factor=$factor)")
+    }
+
+    suspend fun pendingCurrencyConversion(): PendingCurrencyConversion? =
+        context.dataStore.data.first().pendingConversion()
+
+    /** Complete DataStore side idempotently; currency and savings target change atomically. */
+    suspend fun finishCurrencyConversion(pending: PendingCurrencyConversion) {
+        context.dataStore.edit { values ->
+            require(values[Keys.CONVERSION_OPERATION] == pending.operationId) {
+                "Currency conversion recovery record changed."
+            }
+            when (values[Keys.CURRENCY] ?: "USD") {
+                pending.from -> {
+                    val oldTarget = values[Keys.SAVINGS_TARGET] ?: 0.0
+                    values[Keys.SAVINGS_TARGET] = CurrencyConversion.convert(oldTarget, pending.factor, pending.to)
+                    values[Keys.CURRENCY] = pending.to
+                }
+                pending.to -> Unit // Already finalized; do not convert the target twice.
+                else -> error("Currency changed during conversion recovery.")
+            }
+            values.remove(Keys.CONVERSION_OPERATION)
+            values.remove(Keys.CONVERSION_FROM)
+            values.remove(Keys.CONVERSION_TO)
+            values.remove(Keys.CONVERSION_FACTOR)
+        }
+        AppLog.i(AppLog.STATE, "currency conversion preferences committed")
+    }
+
+    private fun Preferences.pendingConversion(): PendingCurrencyConversion? {
+        val id = this[Keys.CONVERSION_OPERATION] ?: return null
+        val from = this[Keys.CONVERSION_FROM] ?: return null
+        val to = this[Keys.CONVERSION_TO] ?: return null
+        val factor = this[Keys.CONVERSION_FACTOR] ?: return null
+        return PendingCurrencyConversion(id, from, to, factor)
     }
 
     suspend fun setMonthlySavingsTarget(value: Double) {
         context.dataStore.edit { it[Keys.SAVINGS_TARGET] = value }
-        AppLog.d(AppLog.STATE, "monthly savings target -> $value")
+        AppLog.d(AppLog.STATE, "monthly savings target updated")
     }
 
     /** [encryptedPassword] == null keeps the existing password. */
@@ -161,15 +212,15 @@ class UserPreferencesRepository(private val context: Context) {
             if (encryptedPassword != null) it[Keys.MAIL_PASSWORD_ENC] = encryptedPassword
             it[Keys.MAIL_KEYWORDS] = keywords
             it[Keys.MAIL_ACCOUNT] = accountId
-            it[Keys.MAIL_INTERVAL] = intervalMinutes
-            it[Keys.MAIL_INITIAL_SCAN_DAYS] = initialScanDays
+            it[Keys.MAIL_INTERVAL] = SyncInterval.fromMinutes(intervalMinutes).minutes
+            it[Keys.MAIL_INITIAL_SCAN_DAYS] = InitialSyncRange.fromDays(initialScanDays).days
         }
-        AppLog.i(AppLog.EMAIL, "email import settings saved enabled=$enabled host=$host every=${intervalMinutes}min initialScanDays=$initialScanDays")
+        AppLog.i(AppLog.EMAIL, "email import settings saved; enabled=$enabled")
     }
 
     suspend fun setInitialScanDays(days: Int) {
         context.dataStore.edit { it[Keys.MAIL_INITIAL_SCAN_DAYS] = days }
-        AppLog.d(AppLog.EMAIL, "initial scan lookback set to $days days")
+        AppLog.d(AppLog.EMAIL, "initial scan lookback updated")
     }
 
     suspend fun clearEmailPassword() {
@@ -182,6 +233,13 @@ class UserPreferencesRepository(private val context: Context) {
         context.dataStore.edit {
             it[Keys.MAIL_LAST_SYNC] = at
             it[Keys.MAIL_LAST_MSG] = message
+        }
+    }
+
+    suspend fun setLastEmailAttempt(at: Long, message: String) {
+        context.dataStore.edit {
+            it[Keys.MAIL_LAST_ATTEMPT] = at
+            it[Keys.MAIL_LAST_ATTEMPT_MSG] = message
         }
     }
 

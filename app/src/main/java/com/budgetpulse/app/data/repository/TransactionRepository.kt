@@ -21,26 +21,26 @@ class TransactionRepository(private val dao: TransactionDao, private val notific
 
     suspend fun add(tx: Transaction): Long {
         val id = dao.insert(tx.toEntity())
-        AppLog.d(AppLog.DB, "INSERT transaction id=$id type=${tx.type} amount=${tx.amount} category=${tx.category}")
+        AppLog.d(AppLog.DB, "Transaction inserted (id=$id)")
         if (id != -1L) notifications.recordTransaction(tx, id)
         return id
     }
 
     suspend fun update(tx: Transaction) {
         dao.update(tx.toEntity())
-        AppLog.d(AppLog.DB, "UPDATE transaction id=${tx.id} amount=${tx.amount}")
+        AppLog.d(AppLog.DB, "Transaction updated")
     }
 
     suspend fun delete(id: Long) {
         dao.deleteById(id)
-        AppLog.d(AppLog.DB, "DELETE transaction id=$id")
+        AppLog.d(AppLog.DB, "Transaction deleted")
     }
 
     /** @return true when stored, false when a transaction with the same e-mail Message-ID already exists. */
     suspend fun importFromEmail(tx: Transaction): Boolean {
         val id = dao.insert(tx.toEntity())
         val inserted = id != -1L
-        AppLog.d(AppLog.DB, "IMPORT email tx externalId=${tx.externalId} inserted=$inserted")
+        AppLog.d(AppLog.DB, "Email transaction import ${if (inserted) "inserted" else "already present"}")
         if (inserted) notifications.recordTransaction(tx, id)
         return inserted
     }

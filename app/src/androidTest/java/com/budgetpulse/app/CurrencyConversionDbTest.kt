@@ -7,6 +7,7 @@ import androidx.test.ext.junit.runners.AndroidJUnit4
 import com.budgetpulse.app.data.local.AccountEntity
 import com.budgetpulse.app.data.local.AppDatabase
 import com.budgetpulse.app.data.local.BudgetEntity
+import com.budgetpulse.app.data.local.CurrencyConversionMarkerEntity
 import com.budgetpulse.app.data.local.GoalEntity
 import com.budgetpulse.app.data.local.TransactionEntity
 import com.budgetpulse.app.domain.model.AccountType
@@ -84,6 +85,7 @@ class CurrencyConversionDbTest {
             db.withTransaction {
                 db.transactionDao().convertAll(16000.0, 0)
                 db.accountDao().convertAll(16000.0, 0)
+                db.currencyConversionDao().setMarker(CurrencyConversionMarkerEntity(operationId = "interrupted"))
                 error("simulated crash half-way through the conversion")
             }
         } catch (expected: IllegalStateException) {
@@ -92,5 +94,17 @@ class CurrencyConversionDbTest {
         val amounts = db.transactionDao().observeAll().first().map { it.amount }.sorted()
         assertEquals(listOf(3.17, 12.5, 2000.0), amounts)
         assertEquals(100.0, db.accountDao().observeAll().first().single().initialBalance, 0.0)
+        assertEquals(null, db.currencyConversionDao().marker())
+    }
+
+    @Test
+    fun conversionMarker_isCommittedWithTheConvertedRows() = runBlocking {
+        seed()
+        db.withTransaction {
+            db.transactionDao().convertAll(2.0, 2)
+            db.currencyConversionDao().setMarker(CurrencyConversionMarkerEntity(operationId = "op-1"))
+        }
+        assertEquals("op-1", db.currencyConversionDao().marker()?.operationId)
+        assertEquals(listOf(6.34, 25.0, 4000.0), db.transactionDao().observeAll().first().map { it.amount }.sorted())
     }
 }

@@ -14,7 +14,9 @@ import javax.mail.MessagingException
 import javax.mail.Multipart
 import javax.mail.Part
 import javax.mail.Session
+import javax.mail.UIDFolder
 import javax.mail.internet.InternetAddress
+import java.security.MessageDigest
 import javax.mail.search.ComparisonTerm
 import javax.mail.search.ReceivedDateTerm
 
@@ -46,7 +48,9 @@ class ImapEmailFetcher : EmailFetcher {
                     AppLog.d(AppLog.EMAIL, "IMAP search returned ${found.size} messages")
                     // Ignore malformed/unreadable individual messages. They are not parser mismatches;
                     // valid messages are still scanned, avoiding a single bad MIME item failing the run.
-                    found.mapNotNull { message -> toRaw(message) }
+                    val uidFolder = inbox as? UIDFolder
+                    val uidValidity = runCatching { uidFolder?.uidValidity ?: 0L }.getOrDefault(0L)
+                    found.mapNotNull { message -> toRaw(message, config, uidFolder, uidValidity) }
                 } finally {
                     runCatching { inbox.close(false) }
                 }
@@ -55,15 +59,22 @@ class ImapEmailFetcher : EmailFetcher {
             }
         }
 
-    private fun toRaw(m: Message): RawEmail? = try {
-        val id = m.getHeader("Message-ID")?.firstOrNull()?.trim().orEmpty()
+    private fun toRaw(m: Message, config: ImapConfig, uidFolder: UIDFolder?, uidValidity: Long): RawEmail? = try {
+        val headerId = m.getHeader("Message-ID")?.firstOrNull()?.trim().orEmpty()
         val first = m.from?.firstOrNull()
         val from = (first as? InternetAddress)?.let { "${it.personal.orEmpty()} <${it.address}>" } ?: first?.toString().orEmpty()
+        val subject = m.subject.orEmpty()
         val received = (m.receivedDate ?: m.sentDate ?: Date()).time
+        val uid = runCatching { uidFolder?.getUID(m) ?: 0L }.getOrDefault(0L)
+        val stableId = when {
+            headerId.isNotBlank() -> headerId
+            uid > 0L && uidValidity > 0L -> "imap:${config.host.lowercase()}:${config.user.lowercase()}:INBOX:$uidValidity:$uid"
+            else -> "sha256:${digest(listOf(config.host.lowercase(), config.user.lowercase(), received.toString(), from, subject, bodyText(m)).joinToString("\u0000"))}"
+        }
         RawEmail(
-            messageId = id.ifBlank { "$from|$received|${m.subject.orEmpty().hashCode()}" },
+            messageId = stableId,
             from = from,
-            subject = m.subject.orEmpty(),
+            subject = subject,
             body = bodyText(m).take(4000),
             receivedAt = received
         )
@@ -72,12 +83,21 @@ class ImapEmailFetcher : EmailFetcher {
         null
     }
 
+    private fun digest(value: String): String = MessageDigest.getInstance("SHA-256")
+        .digest(value.toByteArray(Charsets.UTF_8)).joinToString("") { "%02x".format(it) }
+
     private fun bodyText(part: Part): String = when {
         part.isMimeType("text/plain") -> (part.content as? String).orEmpty()
         part.isMimeType("text/html") -> stripHtml((part.content as? String).orEmpty())
         part.isMimeType("multipart/*") -> {
             val mp = part.content as Multipart
-            (0 until mp.count).map { bodyText(mp.getBodyPart(it)) }.firstOrNull { it.isNotBlank() }.orEmpty()
+            val parts = (0 until mp.count).map { mp.getBodyPart(it) }
+            if (part.isMimeType("multipart/alternative")) {
+                parts.firstOrNull { it.isMimeType("text/plain") }?.let(::bodyText)
+                    ?: parts.asReversed().firstOrNull { it.isMimeType("text/html") }?.let(::bodyText).orEmpty()
+            } else {
+                parts.map(::bodyText).filter { it.isNotBlank() }.joinToString("\n")
+            }
         }
         else -> ""
     }

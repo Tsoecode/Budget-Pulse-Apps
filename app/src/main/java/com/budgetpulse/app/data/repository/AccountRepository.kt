@@ -32,7 +32,7 @@ class AccountRepository(private val database: AppDatabase) {
     }
 
     suspend fun add(account: Account): Long = dao.insert(account.toEntity()).also {
-        AppLog.d(AppLog.DB, "INSERT account id=$it name=${account.name}")
+        AppLog.d(AppLog.DB, "Account inserted")
     }
 
     suspend fun update(account: Account) {
@@ -67,7 +67,7 @@ class AccountRepository(private val database: AppDatabase) {
             dao.addToInitialBalance(targetId, source.initialBalance)
             transactions.moveAccountTransactions(id, targetId)
             dao.deleteById(id)
-            AppLog.d(AppLog.DB, "MERGE account id=$id into id=$targetId; moved $transactionCount transactions")
+            AppLog.d(AppLog.DB, "Account merged")
             AccountDeleteResult.Deleted
         }
 }

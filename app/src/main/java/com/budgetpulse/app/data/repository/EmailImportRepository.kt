@@ -26,12 +26,17 @@ data class SyncResult(
     val waitingForRates: Int = 0,
     /** Mails whose currency has no exchange rate at all (skipped for good). */
     val unsupported: Int = 0,
-    val error: String? = null,
-    val retryable: Boolean = false
+    val senderFiltered: Int = 0,
+    val unrecognized: Int = 0,
+    val duplicates: Int = 0,
+    val error: String? = null
 ) {
     val summary: String
         get() = error ?: buildString {
-            append("Scanned $scanned e-mails, $matched looked like bank notifications, $imported new transaction(s) added.")
+            append("Scanned $scanned e-mails: $matched bank transaction(s) recognized, $imported added.")
+            if (duplicates > 0) append(" $duplicates already imported.")
+            if (senderFiltered > 0) append(" $senderFiltered ignored (sender filter).")
+            if (unrecognized > 0) append(" $unrecognized not recognized as transactions.")
             if (waitingForRates > 0) append(" $waitingForRates waiting for exchange rates.")
             if (unsupported > 0) append(" $unsupported skipped (currency not supported).")
         }
@@ -52,9 +57,10 @@ class EmailImportRepository(
     private val clock: () -> Long = { System.currentTimeMillis() }
 ) {
     /** Serialised with currency conversions: a sync never writes while all amounts are being converted. */
-    suspend fun sync(allowInitialScan: Boolean = true): SyncResult = lock.withLock { doSync(allowInitialScan) }
+    suspend fun sync(allowInitialScan: Boolean = true, lookbackDays: Int? = null): SyncResult =
+        lock.withLock { doSync(allowInitialScan, lookbackDays) }
 
-    private suspend fun doSync(allowInitialScan: Boolean): SyncResult {
+    private suspend fun doSync(allowInitialScan: Boolean, lookbackDays: Int?): SyncResult {
         val p = prefs.prefs.first()
         if (p.lastEmailSyncAt == 0L && !allowInitialScan) {
             return SyncResult(error = "Initial e-mail scan requires manual sync.")
@@ -72,23 +78,33 @@ class EmailImportRepository(
             ?: return SyncResult(error = "Create an account first.")
 
         val now = clock()
-        val initialRange = InitialSyncRange.fromDays(p.initialScanDays)
-        // Re-scan the configured history window on every run. This deliberately overlaps prior
-        // successful syncs so a later run can recover older messages missed during a transient issue.
+        val initialRange = InitialSyncRange.fromDays(lookbackDays ?: p.initialScanDays)
+        // Re-scan the selected history window on every run. This deliberately overlaps prior
+        // successful syncs so later runs can recover older messages missed during transient issues.
         val since = now - initialRange.durationMs
         val keywords = p.senderKeywords.split(',').map { it.trim() }.filter { it.isNotEmpty() }
 
         return try {
-            AppLog.i(AppLog.EMAIL, "sync started host=${p.imapHost} since=$since initialRange=${initialRange.label}")
+            AppLog.i(AppLog.EMAIL, "sync started for configured history window")
             val mails = fetcher.fetchRecent(ImapConfig(p.imapHost, p.imapUser, password), since)
             var matched = 0
             var imported = 0
             var waiting = 0
             var unsupported = 0
+            var senderFiltered = 0
+            var unrecognized = 0
+            var duplicates = 0
             val ratesByCurrency = HashMap<String, Map<String, Double>?>()
             for (mail in mails) {
-                if (!EmailParser.isFromBank(mail.from, keywords)) continue
-                val parsed = EmailParser.parse(mail) ?: continue
+                if (!EmailParser.isFromBank(mail.from, keywords)) {
+                    senderFiltered++
+                    continue
+                }
+                val parsed = EmailParser.parse(mail)
+                if (parsed == null) {
+                    unrecognized++
+                    continue
+                }
                 matched++
 
                 // Mail in another currency than the one chosen in Settings -> convert with the live rates.
@@ -108,13 +124,22 @@ class EmailImportRepository(
                                 note = note, timestamp = mail.receivedAt, source = TxSource.EMAIL, externalId = mail.messageId
                             )
                         )
-                        if (saved) imported++
+                        if (saved) imported++ else duplicates++
                     }
                 }
             }
-            val result = SyncResult(mails.size, matched, imported, waiting, unsupported)
-            // While mails wait for rates keep the old "last check" time so the next sync scans them again.
-            // Only mark a complete fetch/process pass. Pending rates remain explicitly retryable.
+            val result = SyncResult(
+                scanned = mails.size,
+                matched = matched,
+                imported = imported,
+                waitingForRates = waiting,
+                unsupported = unsupported,
+                senderFiltered = senderFiltered,
+                unrecognized = unrecognized,
+                duplicates = duplicates
+            )
+            // Preserve the last successful check while rates are pending, but record every attempt.
+            prefs.setLastEmailAttempt(now, result.summary)
             if (waiting == 0) prefs.setLastEmailSync(now, result.summary)
             AppLog.i(AppLog.EMAIL, "sync finished: ${result.summary}")
             result
@@ -122,16 +147,20 @@ class EmailImportRepository(
             throw e
         } catch (e: EmailAuthException) {
             AppLog.w(AppLog.EMAIL, "auth failed")
-            SyncResult(error = e.message ?: "Login failed.", retryable = true)
-        } catch (e: IOException) {
-            AppLog.w(AppLog.EMAIL, "network error: ${e.message}")
-            SyncResult(error = e.message ?: "Network error.", retryable = true)
+            val message = e.message ?: "Login failed. Check your app password."
+            prefs.setLastEmailAttempt(clock(), message)
+            SyncResult(error = message)
+        } catch (_: IOException) {
+            AppLog.w(AppLog.EMAIL, "network error during email sync")
+            val message = "Network error while checking email. The next background check will retry."
+            prefs.setLastEmailAttempt(clock(), message)
+            SyncResult(error = message)
         } catch (e: Exception) {
             AppLog.e(AppLog.EMAIL, "unexpected error", e)
-            SyncResult(error = "Unexpected error: ${e.message}")
+            val message = "Email sync failed unexpectedly. Check your settings and try again."
+            prefs.setLastEmailAttempt(clock(), message)
+            SyncResult(error = message)
         }
     }
 
-    companion object {
-    }
 }

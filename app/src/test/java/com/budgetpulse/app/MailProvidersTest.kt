@@ -37,6 +37,7 @@ class MailProvidersTest {
         assertEquals(SyncInterval.TEN_MINUTES, SyncInterval.fromMinutes(10))
         assertEquals(SyncInterval.ONE_HOUR, SyncInterval.fromMinutes(60))
         assertEquals(SyncInterval.ONE_HOUR, SyncInterval.fromMinutes(15))   // an old stored value
+        assertEquals(SyncInterval.ONE_HOUR, SyncInterval.fromMinutes(0))
         assertEquals(SyncInterval.ONE_HOUR, SyncInterval.DEFAULT)
     }
 }

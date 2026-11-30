@@ -267,7 +267,7 @@ private fun EmailImportCard(state: SettingsUiState, vm: SettingsViewModel, conte
                     }
                 }
                 Text(
-                    "How it works: BudgetPulse signs in read-only over IMAP, looks at the last days of mail from your bank senders, and recognises debit / credit wording and the amount. " +
+                    "How it works: BudgetPulse signs in read-only over IMAP and checks recent mail from your bank senders. Background checks are best-effort: Android and your mail provider may delay or restrict them, so the selected interval is not an exact time guarantee. " +
                         "Each e-mail is imported once. OTP, promo and statement mails are ignored. Your app password is encrypted with the Android Keystore. " +
                         "Gmail: turn on 2-Step Verification, then create an App password under Google Account > Security.",
                     style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant
@@ -295,27 +295,38 @@ private fun EmailImportCard(state: SettingsUiState, vm: SettingsViewModel, conte
                     }
                 }
             }
+            if (enabled && p.lastEmailSyncAt > 0L) {
+                Text("Scan older mail now", style = MaterialTheme.typography.labelLarge)
+                Row(horizontalArrangement = Arrangement.spacedBy(8.dp), modifier = Modifier.fillMaxWidth()) {
+                    OutlinedButton(
+                        onClick = { vm.syncNow(InitialSyncRange.ONE_WEEK.days) },
+                        enabled = p.hasImapPassword && !state.sync.running,
+                        modifier = Modifier.weight(1f)
+                    ) { Text("Past 7 days") }
+                    OutlinedButton(
+                        onClick = { vm.syncNow(InitialSyncRange.ONE_MONTH.days) },
+                        enabled = p.hasImapPassword && !state.sync.running,
+                        modifier = Modifier.weight(1f)
+                    ) { Text("Past 30 days") }
+                }
+            }
             state.sync.message?.let { InlineOrInfo(it, state.sync.isError) }
-            if (p.lastEmailSyncAt > 0) {
+            if (p.lastEmailAttemptAt > 0L) {
                 Text(
-                    "Last check: " + DateFormat.getDateTimeInstance(DateFormat.MEDIUM, DateFormat.SHORT).format(Date(p.lastEmailSyncAt)) +
+                    "Last scan attempt: " + DateFormat.getDateTimeInstance(DateFormat.MEDIUM, DateFormat.SHORT).format(Date(p.lastEmailAttemptAt)) +
+                        if (p.lastEmailAttemptMessage.isNotBlank()) " - " + p.lastEmailAttemptMessage else "",
+                    style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant
+                )
+            }
+            if (p.lastEmailSyncAt > 0L) {
+                Text(
+                    "Last successful check: " + DateFormat.getDateTimeInstance(DateFormat.MEDIUM, DateFormat.SHORT).format(Date(p.lastEmailSyncAt)) +
                         if (p.lastEmailSyncMessage.isNotBlank()) " - " + p.lastEmailSyncMessage else "",
                     style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant
                 )
             }
             if (p.hasImapPassword) TextButton(onClick = vm::forgetPassword) { Text("Remove saved password") }
         }
-    }
-
-    if (showNoMonthTransactionsDialog) {
-        AlertDialog(
-            onDismissRequest = { vm.dismissNoMonthTransactionsDialog() },
-            title = { Text("No transactions found") },
-            text = { Text("Maybe You dont have a transaction during this month") },
-            confirmButton = {
-                TextButton(onClick = { vm.dismissNoMonthTransactionsDialog() }) { Text("OK") }
-            }
-        )
     }
 
     if (showNoMonthTransactionsDialog) {
