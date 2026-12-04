@@ -32,10 +32,11 @@ class MailProvidersTest {
     }
 
     @Test
-    fun syncInterval_offersTenMinutesAndOneHour_andFallsBackToTheLightOption() {
-        assertEquals(listOf(10, 60), SyncInterval.entries.map { it.minutes })
+    fun syncInterval_offersTenMinutesOneHourAndOneDay_andFallsBackToTheLightOption() {
+        assertEquals(listOf(10, 60, 1440), SyncInterval.entries.map { it.minutes })
         assertEquals(SyncInterval.TEN_MINUTES, SyncInterval.fromMinutes(10))
         assertEquals(SyncInterval.ONE_HOUR, SyncInterval.fromMinutes(60))
+        assertEquals(SyncInterval.ONE_DAY, SyncInterval.fromMinutes(1440))
         assertEquals(SyncInterval.ONE_HOUR, SyncInterval.fromMinutes(15))   // an old stored value
         assertEquals(SyncInterval.ONE_HOUR, SyncInterval.fromMinutes(0))
         assertEquals(SyncInterval.ONE_HOUR, SyncInterval.DEFAULT)

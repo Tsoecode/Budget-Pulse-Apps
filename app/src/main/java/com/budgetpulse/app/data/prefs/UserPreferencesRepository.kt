@@ -24,6 +24,23 @@ enum class ThemeMode(val label: String) { SYSTEM("System default"), LIGHT("Light
 
 data class PendingCurrencyConversion(val operationId: String, val from: String, val to: String, val factor: Double)
 
+data class EmailScanLogEntry(
+    val timestamp: Long,
+    val source: String,
+    val success: Boolean,
+    val needsRetry: Boolean = false,
+    val summary: String,
+    val durationMs: Long = -1L,
+    val scanned: Int = -1,
+    val matched: Int = -1,
+    val imported: Int = -1,
+    val duplicates: Int = -1,
+    val senderFiltered: Int = -1,
+    val unrecognized: Int = -1,
+    val waitingForRates: Int = -1,
+    val unsupported: Int = -1
+)
+
 data class UserPrefs(
     val isLoggedIn: Boolean = false,
     val userName: String = "",
@@ -43,7 +60,10 @@ data class UserPrefs(
     val lastEmailSyncAt: Long = 0L,
     val lastEmailSyncMessage: String = "",
     val lastEmailAttemptAt: Long = 0L,
-    val lastEmailAttemptMessage: String = ""
+    val lastEmailAttemptMessage: String = "",
+    val emailUidValidity: Long = 0L,
+    val emailLastUid: Long = 0L,
+    val emailScanHistory: List<EmailScanLogEntry> = emptyList()
 )
 
 /** Jetpack DataStore wrapper: preferences (theme, currency, savings target) + e-mail import settings. */
@@ -72,6 +92,9 @@ class UserPreferencesRepository(private val context: Context) {
         val MAIL_LAST_MSG = stringPreferencesKey("mail_last_msg")
         val MAIL_LAST_ATTEMPT = longPreferencesKey("mail_last_attempt")
         val MAIL_LAST_ATTEMPT_MSG = stringPreferencesKey("mail_last_attempt_msg")
+        val MAIL_SCAN_HISTORY = stringPreferencesKey("mail_scan_history")
+        val MAIL_UID_VALIDITY = longPreferencesKey("mail_uid_validity")
+        val MAIL_LAST_UID = longPreferencesKey("mail_last_uid")
         val MAIL_MANUAL_SCAN_PENDING = booleanPreferencesKey("mail_manual_scan_pending")
         val MAIL_MANUAL_SCAN_ATTEMPT = intPreferencesKey("mail_manual_scan_attempt")
         val MAIL_MANUAL_SCAN_ORIGINAL_DAYS = intPreferencesKey("mail_manual_scan_original_days")
@@ -99,7 +122,10 @@ class UserPreferencesRepository(private val context: Context) {
             lastEmailSyncAt = this[Keys.MAIL_LAST_SYNC] ?: 0L,
             lastEmailSyncMessage = this[Keys.MAIL_LAST_MSG] ?: "",
             lastEmailAttemptAt = this[Keys.MAIL_LAST_ATTEMPT] ?: 0L,
-            lastEmailAttemptMessage = this[Keys.MAIL_LAST_ATTEMPT_MSG] ?: ""
+            lastEmailAttemptMessage = this[Keys.MAIL_LAST_ATTEMPT_MSG] ?: "",
+            emailUidValidity = this[Keys.MAIL_UID_VALIDITY] ?: 0L,
+            emailLastUid = this[Keys.MAIL_LAST_UID] ?: 0L,
+            emailScanHistory = decodeEmailScanHistory(this[Keys.MAIL_SCAN_HISTORY])
         )
     }
 
@@ -206,9 +232,19 @@ class UserPreferencesRepository(private val context: Context) {
         initialScanDays: Int = InitialSyncRange.DEFAULT.days
     ) {
         context.dataStore.edit {
+            val mailboxChanged =
+                (it[Keys.MAIL_HOST] ?: "imap.gmail.com") != host.trim() ||
+                    (it[Keys.MAIL_USER] ?: "") != user.trim() ||
+                    (it[Keys.MAIL_KEYWORDS] ?: EmailParser.DEFAULT_SENDER_KEYWORDS.joinToString(", ")) != keywords
             it[Keys.MAIL_ENABLED] = enabled
             it[Keys.MAIL_HOST] = host.trim()
             it[Keys.MAIL_USER] = user.trim()
+            if (mailboxChanged) {
+                it[Keys.MAIL_UID_VALIDITY] = 0L
+                it[Keys.MAIL_LAST_UID] = 0L
+                it.remove(Keys.MAIL_LAST_SYNC)
+                it.remove(Keys.MAIL_LAST_MSG)
+            }
             if (encryptedPassword != null) it[Keys.MAIL_PASSWORD_ENC] = encryptedPassword
             it[Keys.MAIL_KEYWORDS] = keywords
             it[Keys.MAIL_ACCOUNT] = accountId
@@ -216,6 +252,22 @@ class UserPreferencesRepository(private val context: Context) {
             it[Keys.MAIL_INITIAL_SCAN_DAYS] = InitialSyncRange.fromDays(initialScanDays).days
         }
         AppLog.i(AppLog.EMAIL, "email import settings saved; enabled=$enabled")
+    }
+
+    suspend fun saveEmailScanCursor(uidValidity: Long, lastUid: Long) {
+        if (uidValidity <= 0L || lastUid <= 0L) return
+        context.dataStore.edit {
+            it[Keys.MAIL_UID_VALIDITY] = uidValidity
+            it[Keys.MAIL_LAST_UID] = lastUid
+        }
+    }
+
+    /** Force the next scan to re-read the mailbox by date instead of using the incremental UID cursor. */
+    suspend fun clearEmailScanCursor() {
+        context.dataStore.edit {
+            it.remove(Keys.MAIL_UID_VALIDITY)
+            it.remove(Keys.MAIL_LAST_UID)
+        }
     }
 
     suspend fun setInitialScanDays(days: Int) {
@@ -231,8 +283,13 @@ class UserPreferencesRepository(private val context: Context) {
 
     suspend fun setLastEmailSync(at: Long, message: String) {
         context.dataStore.edit {
-            it[Keys.MAIL_LAST_SYNC] = at
-            it[Keys.MAIL_LAST_MSG] = message
+            if (at == 0L) {
+                it.remove(Keys.MAIL_LAST_SYNC)
+                it.remove(Keys.MAIL_LAST_MSG)
+            } else {
+                it[Keys.MAIL_LAST_SYNC] = at
+                it[Keys.MAIL_LAST_MSG] = message
+            }
         }
     }
 
@@ -242,6 +299,64 @@ class UserPreferencesRepository(private val context: Context) {
             it[Keys.MAIL_LAST_ATTEMPT_MSG] = message
         }
     }
+
+    /** Keep a small, private on-device history for the email scan report. */
+    suspend fun appendEmailScanLog(entry: EmailScanLogEntry) {
+        context.dataStore.edit { values ->
+            val history = decodeEmailScanHistory(values[Keys.MAIL_SCAN_HISTORY])
+            values[Keys.MAIL_SCAN_HISTORY] = encodeEmailScanHistory((listOf(entry) + history).take(20))
+        }
+    }
+
+    private fun decodeEmailScanHistory(raw: String?): List<EmailScanLogEntry> = runCatching {
+        val array = org.json.JSONArray(raw ?: "[]")
+        (0 until array.length()).mapNotNull { index ->
+            val item = array.optJSONObject(index) ?: return@mapNotNull null
+            val summary = item.optString("summary")
+            fun count(key: String, pattern: Regex): Int =
+                if (item.has(key)) item.optInt(key, -1)
+                else pattern.find(summary)?.groupValues?.getOrNull(1)?.toIntOrNull() ?: -1
+
+            EmailScanLogEntry(
+                timestamp = item.optLong("timestamp"),
+                source = item.optString("source", "Background"),
+                success = item.optBoolean("success"),
+                needsRetry = item.optBoolean("needsRetry"),
+                summary = summary,
+                durationMs = item.optLong("durationMs", -1L),
+                scanned = count("scanned", Regex("""Scanned\s+(\d+)\s+e-mails?""", RegexOption.IGNORE_CASE)),
+                matched = count("matched", Regex("""(\d+)\s+bank transaction\(s\) recognized""", RegexOption.IGNORE_CASE)),
+                imported = count("imported", Regex("""(\d+)\s+added""", RegexOption.IGNORE_CASE)),
+                duplicates = count("duplicates", Regex("""(\d+)\s+already imported""", RegexOption.IGNORE_CASE)),
+                senderFiltered = count("senderFiltered", Regex("""(\d+)\s+ignored \(sender filter\)""", RegexOption.IGNORE_CASE)),
+                unrecognized = count("unrecognized", Regex("""(\d+)\s+not recognized as transactions""", RegexOption.IGNORE_CASE)),
+                waitingForRates = count("waitingForRates", Regex("""(\d+)\s+waiting for exchange rates""", RegexOption.IGNORE_CASE)),
+                unsupported = count("unsupported", Regex("""(\d+)\s+skipped \(currency not supported\)""", RegexOption.IGNORE_CASE))
+            )
+        }
+    }.getOrDefault(emptyList())
+
+    private fun encodeEmailScanHistory(entries: List<EmailScanLogEntry>): String =
+        org.json.JSONArray().apply {
+            entries.forEach { entry ->
+                put(org.json.JSONObject().apply {
+                    put("timestamp", entry.timestamp)
+                    put("source", entry.source)
+                    put("success", entry.success)
+                    put("needsRetry", entry.needsRetry)
+                    put("summary", entry.summary)
+                    put("durationMs", entry.durationMs)
+                    put("scanned", entry.scanned)
+                    put("matched", entry.matched)
+                    put("imported", entry.imported)
+                    put("duplicates", entry.duplicates)
+                    put("senderFiltered", entry.senderFiltered)
+                    put("unrecognized", entry.unrecognized)
+                    put("waitingForRates", entry.waitingForRates)
+                    put("unsupported", entry.unsupported)
+                })
+            }
+        }.toString()
 
     suspend fun setManualEmailScanPending(pending: Boolean) {
         context.dataStore.edit { it[Keys.MAIL_MANUAL_SCAN_PENDING] = pending }

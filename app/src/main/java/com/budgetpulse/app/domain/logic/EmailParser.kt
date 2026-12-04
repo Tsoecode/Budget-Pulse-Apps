@@ -47,7 +47,7 @@ object EmailParser {
     private val AMOUNT_LABELS = listOf(
         "total bayar", "total pembayaran", "total payment", "total transaksi", "total amount",
         "grand total", "amount paid", "amount payable", "jumlah bayar", "jumlah pembayaran", "nominal pembayaran",
-        "amount", "nominal", "jumlah", "sebesar", "senilai", "total", "value"
+        "nominal transaksi", "amount", "nominal", "jumlah", "sebesar", "senilai", "total", "value"
     )
     private val AMOUNT_BLOCK_CONTEXT = listOf("saldo", "balance", "limit", "available", "tersedia")
 
@@ -55,7 +55,9 @@ object EmailParser {
         Regex("""(?i)(?<![A-Za-z])(us\$|s\$|rp\.?|idr|myr|rm|usd|sgd|eur|gbp|jpy|aud|\$|€|£|₴)\s*([0-9][0-9.,]*[0-9]|[0-9])""")
     private val CURRENCY_SUFFIX = Regex("""(?i)([0-9][0-9.,]*[0-9])\s*(idr|myr|usd|sgd|eur)\b""")
 
-    private val MERCHANT_LABEL = Regex("""(?i)(?:produk|perusahaan|pembayaran|pembayaran ke|warung|toko|penerima|beneficiary|merchant)\s*[:\-]\s*([^\n\r;]{2,40})""")
+    private val MERCHANT_LABEL = Regex("""(?i)(?:produk|perusahaan|pembayaran|pembayaran ke|warung|toko|penerima|recipient|beneficiary|nama merchant|merchant name|merchant)\s*[:\-]\s*([^\n\r;]{2,60})""")
+    // Bank templates commonly put the value on the next line, with or without a colon.
+    private val PARTY_LABEL = Regex("""(?im)^\s*(?:penerima|recipient|beneficiary|nama merchant|merchant name|merchant)\s*[:\-]?\s*([^\n\r;]{2,60})""")
     private val MERCHANT_PREP = Regex("""(?i)\b(?:at|di|to|ke|from|dari|untuk|kepada)\s+([A-Za-z0-9][A-Za-z0-9 &'\-]{2,40})""")
     private val MERCHANT_CUT = Regex("""(?i)\s+(?:on|pada|dengan|using|via|tanggal|date|ref|reference|with|successfully|berhasil)\b.*""")
     private val MERCHANT_STOP = listOf("your", "account", "rekening", "anda", "the ", "card", "kartu", "a/c", "acc ")
@@ -222,6 +224,7 @@ object EmailParser {
 
     // ---------- merchant / category ----------
     private fun extractMerchant(text: String): String? {
+        PARTY_LABEL.find(text)?.let { return clean(it.groupValues[1]) }
         MERCHANT_LABEL.find(text)?.let { return clean(it.groupValues[1]) }
         for (m in MERCHANT_PREP.findAll(text)) {
             val candidate = clean(m.groupValues[1]) ?: continue

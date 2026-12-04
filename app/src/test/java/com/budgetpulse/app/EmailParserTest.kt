@@ -30,6 +30,31 @@ class EmailParserTest {
     }
 
     @Test
+    fun labeledRecipient_isUsedAsDescriptionAcrossBankTemplates() {
+        val body = """
+            Pembayaran Berhasil
+            Penerima
+            Warung Nusantara
+            Kota Contoh - ID
+
+            Tanggal
+            30 Nov 2026
+            Nominal Transaksi
+            Rp 35.000,00
+            No. Referensi
+            REF-12345
+        """.trimIndent()
+
+        val p = EmailParser.parse(mail("Pembayaran Berhasil", body))
+        assertNotNull(p)
+        assertEquals(TxType.EXPENSE, p!!.type)
+        assertEquals(35_000.0, p.amount, 0.001)
+        assertEquals("IDR", p.currencyCode)
+        assertEquals("Warung Nusantara", p.description)
+        assertEquals(Category.FOOD, p.category)
+    }
+
+    @Test
     fun indonesianIncomingTransfer_isIncome_salary() {
         val p = EmailParser.parse(
             mail("Dana masuk", "Dana masuk Rp 5.000.000 dari PT Maju Jaya. Gaji bulan Oktober.")

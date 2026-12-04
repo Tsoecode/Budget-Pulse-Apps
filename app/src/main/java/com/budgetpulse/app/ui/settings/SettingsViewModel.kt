@@ -216,6 +216,7 @@ class SettingsViewModel(private val container: AppContainer, private val appCont
             container.dataLock.withLock {
                 container.transactionRepository.deleteAll()
                 container.userPreferences.setLastEmailSync(0L, "")
+                container.userPreferences.clearEmailScanCursor()
             }
             sync.value = SyncUi()
             notice.value = "All transactions deleted."

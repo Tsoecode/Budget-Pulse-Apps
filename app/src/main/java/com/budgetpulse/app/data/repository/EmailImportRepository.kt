@@ -1,5 +1,6 @@
 package com.budgetpulse.app.data.repository
 
+import com.budgetpulse.app.data.prefs.EmailScanLogEntry
 import com.budgetpulse.app.data.prefs.SecureStore
 import com.budgetpulse.app.data.prefs.UserPreferencesRepository
 import com.budgetpulse.app.domain.logic.EmailAmountConverter
@@ -57,8 +58,36 @@ class EmailImportRepository(
     private val clock: () -> Long = { System.currentTimeMillis() }
 ) {
     /** Serialised with currency conversions: a sync never writes while all amounts are being converted. */
-    suspend fun sync(allowInitialScan: Boolean = true, lookbackDays: Int? = null): SyncResult =
-        lock.withLock { doSync(allowInitialScan, lookbackDays) }
+    suspend fun sync(
+        allowInitialScan: Boolean = true,
+        lookbackDays: Int? = null,
+        source: String = "Manual"
+    ): SyncResult = lock.withLock {
+        val startedAt = clock()
+        val result = doSync(allowInitialScan, lookbackDays)
+        val finishedAt = clock()
+        runCatching {
+            prefs.appendEmailScanLog(
+                EmailScanLogEntry(
+                    timestamp = finishedAt,
+                    source = source,
+                    success = result.error == null,
+                    needsRetry = result.waitingForRates > 0,
+                    summary = result.summary,
+                    durationMs = (finishedAt - startedAt).coerceAtLeast(0L),
+                    scanned = result.scanned,
+                    matched = result.matched,
+                    imported = result.imported,
+                    duplicates = result.duplicates,
+                    senderFiltered = result.senderFiltered,
+                    unrecognized = result.unrecognized,
+                    waitingForRates = result.waitingForRates,
+                    unsupported = result.unsupported
+                )
+            )
+        }.onFailure { AppLog.w(AppLog.EMAIL, "could not save email scan report: ${it.message}") }
+        result
+    }
 
     private suspend fun doSync(allowInitialScan: Boolean, lookbackDays: Int?): SyncResult {
         val p = prefs.prefs.first()
@@ -86,7 +115,21 @@ class EmailImportRepository(
 
         return try {
             AppLog.i(AppLog.EMAIL, "sync started for configured history window")
-            val mails = fetcher.fetchRecent(ImapConfig(p.imapHost, p.imapUser, password), since)
+            // The UID cursor is only trusted after a successful scan (lastEmailSyncAt > 0). When history was
+            // cleared that timestamp resets to 0, so the mailbox is read by date again and old mail can be recovered.
+            // A request for a wider window than the configured one also falls back to a date search.
+            val requestedDays = (lookbackDays ?: p.initialScanDays)
+            val useUidCursor = p.lastEmailSyncAt > 0L &&
+                p.emailLastUid > 0L &&
+                requestedDays <= p.initialScanDays
+            val fetchResult = fetcher.fetchRecent(
+                config = ImapConfig(p.imapHost, p.imapUser, password),
+                sinceMillis = since,
+                senderKeywords = keywords,
+                afterUid = if (useUidCursor) p.emailLastUid else 0L,
+                expectedUidValidity = if (useUidCursor) p.emailUidValidity else 0L
+            )
+            val mails = fetchResult.emails
             var matched = 0
             var imported = 0
             var waiting = 0
@@ -138,9 +181,12 @@ class EmailImportRepository(
                 unrecognized = unrecognized,
                 duplicates = duplicates
             )
-            // Preserve the last successful check while rates are pending, but record every attempt.
+            // Do not advance the cursor while rates are pending; those messages must be retried.
             prefs.setLastEmailAttempt(now, result.summary)
-            if (waiting == 0) prefs.setLastEmailSync(now, result.summary)
+            if (waiting == 0) {
+                prefs.setLastEmailSync(now, result.summary)
+                prefs.saveEmailScanCursor(fetchResult.uidValidity, fetchResult.lastUid)
+            }
             AppLog.i(AppLog.EMAIL, "sync finished: ${result.summary}")
             result
         } catch (e: CancellationException) {

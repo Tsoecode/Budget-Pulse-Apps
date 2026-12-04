@@ -20,6 +20,7 @@ import androidx.compose.ui.text.input.PasswordVisualTransformation
 import androidx.compose.ui.text.input.VisualTransformation
 import androidx.compose.ui.unit.dp
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
+import com.budgetpulse.app.data.prefs.EmailScanLogEntry
 import com.budgetpulse.app.data.prefs.ThemeMode
 import com.budgetpulse.app.domain.logic.InitialSyncRange
 import com.budgetpulse.app.domain.logic.MailProviders
@@ -34,7 +35,7 @@ import java.util.Date
 
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
-fun SettingsScreen(widthClass: WindowWidthSizeClass) {
+fun SettingsScreen(widthClass: WindowWidthSizeClass, onOpenEmailScan: () -> Unit) {
     val container = LocalAppContainer.current
     val context = LocalContext.current
     val vm = appViewModel { SettingsViewModel(container, context) }
@@ -114,8 +115,8 @@ fun SettingsScreen(widthClass: WindowWidthSizeClass) {
                     }
                 }
 
-                // ---- e-mail import
-                EmailImportCard(state, vm, context)
+                // ---- e-mail scanning is a dedicated settings page
+                EmailScanEntryCard(state, onOpenEmailScan)
 
                 // ---- data
                 AppCard {
@@ -178,6 +179,60 @@ fun SettingsScreen(widthClass: WindowWidthSizeClass) {
     }
 }
 
+@Composable
+private fun EmailScanEntryCard(state: SettingsUiState, onClick: () -> Unit) {
+    AppCard(onClick = onClick, modifier = Modifier.fillMaxWidth()) {
+        Row(
+            Modifier.fillMaxWidth().padding(16.dp),
+            verticalAlignment = Alignment.CenterVertically,
+            horizontalArrangement = Arrangement.spacedBy(12.dp)
+        ) {
+            AppIcon(R.drawable.ic_mark_email_read, contentDescription = null, tint = MaterialTheme.colorScheme.primary)
+            Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(3.dp)) {
+                Text("Email scanning", style = MaterialTheme.typography.titleMedium, fontWeight = FontWeight.SemiBold)
+                Text(
+                    if (state.prefs.emailImportEnabled) "Enabled · manage account and scan history" else "Disabled · configure email import and view reports",
+                    style = MaterialTheme.typography.bodySmall,
+                    color = MaterialTheme.colorScheme.onSurfaceVariant
+                )
+            }
+            Text("Open", style = MaterialTheme.typography.labelLarge, color = MaterialTheme.colorScheme.primary)
+        }
+    }
+}
+
+@Composable
+fun EmailScanScreen(widthClass: WindowWidthSizeClass) {
+    val container = LocalAppContainer.current
+    val context = LocalContext.current
+    val vm = appViewModel { SettingsViewModel(container, context) }
+    val state by vm.state.collectAsStateWithLifecycle()
+    val snackbar = remember { SnackbarHostState() }
+
+    LaunchedEffect(Unit) { vm.observeManualScan(context) }
+    LaunchedEffect(state.notice) {
+        state.notice?.let { snackbar.showSnackbar(it); vm.dismissNotice() }
+    }
+
+    ScreenScaffold(title = "Email scanning") {
+        if (!state.loaded) {
+            LoadingBox()
+            return@ScreenScaffold
+        }
+        Box(Modifier.fillMaxSize()) {
+            Column(
+                Modifier.widthIn(max = 640.dp).fillMaxSize().verticalScroll(rememberScrollState())
+                    .imePadding().padding(horizontal = 16.dp, vertical = 4.dp),
+                verticalArrangement = Arrangement.spacedBy(12.dp)
+            ) {
+                EmailImportCard(state, vm, context)
+                Spacer(Modifier.height(72.dp + LocalBottomInset.current))
+            }
+            SnackbarHost(snackbar, Modifier.align(Alignment.BottomCenter).padding(16.dp))
+        }
+    }
+}
+
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
 private fun EmailImportCard(state: SettingsUiState, vm: SettingsViewModel, context: android.content.Context) {
@@ -195,6 +250,8 @@ private fun EmailImportCard(state: SettingsUiState, vm: SettingsViewModel, conte
     var initialRange by remember(state.loaded) { mutableStateOf(InitialSyncRange.fromDays(p.initialScanDays)) }
     var showInitialSyncDialog by rememberSaveable { mutableStateOf(false) }
     var showNoMonthTransactionsDialog by rememberSaveable { mutableStateOf(false) }
+    var showEmailSettings by rememberSaveable { mutableStateOf(false) }
+    var expandedReportIndex by rememberSaveable { mutableIntStateOf(-1) }
 
     LaunchedEffect(p.emailImportEnabled, p.initialScanDays) {
         initialRange = InitialSyncRange.fromDays(p.initialScanDays)
@@ -205,6 +262,36 @@ private fun EmailImportCard(state: SettingsUiState, vm: SettingsViewModel, conte
     }
     val target = state.accounts.firstOrNull { it.id == accountId } ?: state.accounts.firstOrNull()
     val outlook = MailProviders.isOutlookFamily(user)
+    val scanHistory = remember(
+        p.emailScanHistory,
+        p.lastEmailAttemptAt,
+        p.lastEmailAttemptMessage,
+        p.lastEmailSyncAt,
+        p.lastEmailSyncMessage
+    ) {
+        if (p.emailScanHistory.isNotEmpty()) p.emailScanHistory else buildList {
+            if (p.lastEmailAttemptAt > 0L) {
+                val matchesLastSuccess = p.lastEmailAttemptAt == p.lastEmailSyncAt &&
+                    p.lastEmailAttemptMessage == p.lastEmailSyncMessage
+                add(EmailScanLogEntry(
+                    timestamp = p.lastEmailAttemptAt,
+                    source = "Previous",
+                    success = matchesLastSuccess,
+                    summary = p.lastEmailAttemptMessage,
+                    durationMs = 0L
+                ))
+            }
+            if (p.lastEmailSyncAt > 0L && p.lastEmailSyncAt != p.lastEmailAttemptAt) {
+                add(EmailScanLogEntry(
+                    timestamp = p.lastEmailSyncAt,
+                    source = "Previous",
+                    success = true,
+                    summary = p.lastEmailSyncMessage,
+                    durationMs = -1L
+                ))
+            }
+        }.sortedByDescending { it.timestamp }
+    }
 
     AppCard {
         Column(Modifier.padding(16.dp), verticalArrangement = Arrangement.spacedBy(10.dp)) {
@@ -215,9 +302,16 @@ private fun EmailImportCard(state: SettingsUiState, vm: SettingsViewModel, conte
                     Text("Import from m-banking e-mails", style = MaterialTheme.typography.titleMedium, fontWeight = FontWeight.SemiBold)
                     Text("Turns bank notification e-mails into income or expense transactions.", style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
                 }
-                Switch(checked = enabled, onCheckedChange = { enabled = it }, modifier = Modifier.testTag("switch_email"))
+                Switch(
+                    checked = enabled,
+                    onCheckedChange = { enabled = it; if (it) showEmailSettings = true },
+                    modifier = Modifier.testTag("switch_email")
+                )
             }
-            if (enabled) {
+            TextButton(onClick = { showEmailSettings = !showEmailSettings }, modifier = Modifier.fillMaxWidth()) {
+                Text(if (showEmailSettings) "Hide email settings" else "Email account settings")
+            }
+            if (enabled && showEmailSettings) {
                 OutlinedTextField(
                     value = user, singleLine = true, label = { Text("E-mail address") },
                     onValueChange = { user = it; MailProviders.suggestImapHost(it)?.let { h -> host = h } },
@@ -310,21 +404,97 @@ private fun EmailImportCard(state: SettingsUiState, vm: SettingsViewModel, conte
                     ) { Text("Past 30 days") }
                 }
             }
-            state.sync.message?.let { InlineOrInfo(it, state.sync.isError) }
-            if (p.lastEmailAttemptAt > 0L) {
-                Text(
-                    "Last scan attempt: " + DateFormat.getDateTimeInstance(DateFormat.MEDIUM, DateFormat.SHORT).format(Date(p.lastEmailAttemptAt)) +
-                        if (p.lastEmailAttemptMessage.isNotBlank()) " - " + p.lastEmailAttemptMessage else "",
-                    style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant
-                )
+            if (state.sync.running || state.sync.isError) {
+                state.sync.message?.let { InlineOrInfo(it, state.sync.isError) }
             }
-            if (p.lastEmailSyncAt > 0L) {
-                Text(
-                    "Last successful check: " + DateFormat.getDateTimeInstance(DateFormat.MEDIUM, DateFormat.SHORT).format(Date(p.lastEmailSyncAt)) +
-                        if (p.lastEmailSyncMessage.isNotBlank()) " - " + p.lastEmailSyncMessage else "",
-                    style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant
-                )
-            }
+            HorizontalDivider()
+            Column(Modifier.fillMaxWidth().padding(vertical = 12.dp), verticalArrangement = Arrangement.spacedBy(10.dp)) {
+                    Text("Email scan reports", style = MaterialTheme.typography.titleMedium, fontWeight = FontWeight.SemiBold)
+                    Text(
+                        "Your 20 most recent scans are saved on this device.",
+                        style = MaterialTheme.typography.bodySmall,
+                        color = MaterialTheme.colorScheme.onSurfaceVariant
+                    )
+                    if (scanHistory.isEmpty()) {
+                        Text("No scan history yet.", style = MaterialTheme.typography.bodySmall)
+                    } else {
+                        Text("Tap a row to see what happened.", style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
+                        Column(Modifier.fillMaxWidth()) {
+                                Row(
+                                    Modifier.fillMaxWidth().padding(vertical = 8.dp),
+                                    verticalAlignment = Alignment.CenterVertically
+                                ) {
+                                    Text("When", Modifier.weight(1f), style = MaterialTheme.typography.labelMedium, fontWeight = FontWeight.Bold)
+                                    Text("Result", Modifier.weight(1f), style = MaterialTheme.typography.labelMedium, fontWeight = FontWeight.Bold)
+                                    Text("Emails", Modifier.weight(0.65f), style = MaterialTheme.typography.labelMedium, fontWeight = FontWeight.Bold)
+                                }
+                                HorizontalDivider()
+                                scanHistory.forEachIndexed { index, entry ->
+                                    val expanded = expandedReportIndex == index
+                                    Row(
+                                        Modifier.fillMaxWidth()
+                                            .clickable { expandedReportIndex = if (expanded) -1 else index }
+                                            .testTag("email_scan_row_$index")
+                                            .padding(vertical = 12.dp),
+                                        verticalAlignment = Alignment.CenterVertically
+                                    ) {
+                                        Text(
+                                            DateFormat.getTimeInstance(DateFormat.SHORT).format(Date(entry.timestamp)),
+                                            Modifier.weight(1f),
+                                            style = MaterialTheme.typography.bodySmall
+                                        )
+                                        Text(
+                                            when {
+                                                !entry.success -> "Failed"
+                                                entry.needsRetry -> "Needs retry"
+                                                else -> "Completed"
+                                            },
+                                            Modifier.weight(1f),
+                                            style = MaterialTheme.typography.bodySmall,
+                                            color = when {
+                                                !entry.success -> MaterialTheme.colorScheme.error
+                                                entry.needsRetry -> MaterialTheme.colorScheme.primary
+                                                else -> MaterialTheme.colorScheme.tertiary
+                                            }
+                                        )
+                                        Text(
+                                            if (entry.scanned >= 0) entry.scanned.toString() else "—",
+                                            Modifier.weight(0.65f),
+                                            style = MaterialTheme.typography.bodySmall
+                                        )
+                                    }
+                                    if (expanded) {
+                                        Column(
+                                            Modifier.fillMaxWidth().padding(start = 12.dp, end = 12.dp, bottom = 12.dp),
+                                            verticalArrangement = Arrangement.spacedBy(4.dp)
+                                        ) {
+                                            HorizontalDivider()
+                                            EmailScanMetric("Date and time", DateFormat.getDateTimeInstance(DateFormat.MEDIUM, DateFormat.SHORT).format(Date(entry.timestamp)))
+                                            EmailScanMetric("Started by", entry.source.toUserLabel())
+                                            EmailScanMetric("Emails checked", entry.scanned.reportValue())
+                                            EmailScanMetric("Possible transactions found", entry.matched.reportValue())
+                                            EmailScanMetric("New transactions added", entry.imported.reportValue())
+                                            EmailScanMetric("Already added before", entry.duplicates.reportValue())
+                                            EmailScanMetric("Ignored: sender not selected", entry.senderFiltered.reportValue())
+                                            EmailScanMetric("Emails that did not look like transactions", entry.unrecognized.reportValue())
+                                            EmailScanMetric("Waiting for currency conversion", entry.waitingForRates.reportValue())
+                                            EmailScanMetric("Skipped: currency not supported", entry.unsupported.reportValue())
+                                            EmailScanMetric("Time taken", entry.durationMs.durationLabel())
+                                            EmailScanMetric(
+                                                "Average time per email",
+                                                if (entry.scanned > 0 && entry.durationMs >= 0L) (entry.durationMs / entry.scanned).durationLabel() else "Not available"
+                                            )
+                                            if (!entry.success) {
+                                                Text(entry.summary.toUserFacingError(), style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.error)
+                                            }
+                                        }
+                                    }
+                                    HorizontalDivider()
+                                }
+                        }
+                    }
+                }
+            HorizontalDivider()
             if (p.hasImapPassword) TextButton(onClick = vm::forgetPassword) { Text("Remove saved password") }
         }
     }
@@ -394,6 +564,44 @@ private fun EmailImportCard(state: SettingsUiState, vm: SettingsViewModel, conte
 @Composable
 private fun InlineOrInfo(text: String, isError: Boolean) {
     if (isError) InlineError(text) else Text(text, style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.tertiary)
+}
+
+@Composable
+private fun EmailScanMetric(label: String, value: String) {
+    Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween, verticalAlignment = Alignment.Top) {
+        Text(label, Modifier.weight(1f), style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
+        Text(value, Modifier.weight(0.8f), style = MaterialTheme.typography.bodySmall, fontWeight = FontWeight.Medium)
+    }
+}
+
+private fun Int.reportValue(): String = if (this >= 0) toString() else "Not available"
+
+private fun Long.durationLabel(): String = when {
+    this < 0L -> "Not available"
+    this < 1_000L -> "Less than 1 second"
+    else -> "${this / 1_000L} seconds"
+}
+
+private fun String.toUserLabel(): String = when (lowercase()) {
+    "manual" -> "You started it"
+    "background" -> "Automatic check"
+    else -> "Earlier scan"
+}
+
+private fun String.toUserFacingError(): String = when {
+    contains("Network error while checking email", ignoreCase = true) ->
+        "Couldn't connect to your email provider. The next automatic check will try again."
+    contains("Login rejected", ignoreCase = true) ->
+        "Sign-in was rejected. Check your email address and app password."
+    contains("Saved password could not be decrypted", ignoreCase = true) ->
+        "The saved app password could not be read. Enter it again in Email account settings."
+    contains("Enter your e-mail address and app password", ignoreCase = true) ->
+        "Add your email address and app password in Email account settings before scanning."
+    contains("Create an account first", ignoreCase = true) ->
+        "Create a wallet or account before importing transactions."
+    contains("switched off", ignoreCase = true) ->
+        "Email scanning is turned off."
+    else -> this
 }
 
 /** Shows the live rate and asks for confirmation before all stored amounts are converted. */

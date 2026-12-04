@@ -43,7 +43,11 @@ class EmailSyncWorker(context: Context, params: WorkerParameters) : CoroutineWor
             if (!recoveryMonth) {
                 container.userPreferences.setManualScanOriginalDays(requestedDays)
             }
-            val result = container.emailImportRepository.sync(allowInitialScan = true, lookbackDays = requestedDays)
+            val result = container.emailImportRepository.sync(
+                allowInitialScan = true,
+                lookbackDays = requestedDays,
+                source = "Manual"
+            )
             if (result.error != null || result.waitingForRates > 0) {
                 container.userPreferences.setManualEmailScanPending(false)
                 container.userPreferences.setManualScanAttempt(0)
@@ -73,7 +77,7 @@ class EmailSyncWorker(context: Context, params: WorkerParameters) : CoroutineWor
         }
         val slot = inputData.getString(EmailSyncScheduler.KEY_SLOT) ?: EmailSyncScheduler.SLOT_A
         val result = try {
-            container.emailImportRepository.sync(allowInitialScan = false).also {
+            container.emailImportRepository.sync(allowInitialScan = false, source = "Background").also {
                 AppLog.i(AppLog.EMAIL, "background sync finished; success=${it.error == null}")
             }
         } catch (cancelled: kotlinx.coroutines.CancellationException) {
