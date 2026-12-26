@@ -40,31 +40,28 @@ object CurrencyConversion {
         round(value * factor, fractionDigits(targetCurrency))
 }
 
-/** Result of turning the amount of an imported e-mail into the user's currency. */
+/** Result of converting an imported amount into the user's currency. */
 sealed interface ImportedAmount {
     /** [note] is the original amount ("USD 29.45") when a conversion happened, otherwise null. */
     data class Ready(val amount: Double, val note: String?) : ImportedAmount
 
-    /** Exchange rates could not be loaded: leave the e-mail for the next sync instead of storing a wrong amount. */
+    /** Exchange rates could not be loaded, so the amount must remain pending rather than be stored incorrectly. */
     data object NeedsRates : ImportedAmount
 
-    /** The mail's currency is not in the rate table, so it can never be converted. */
+    /** The amount's currency is not in the rate table, so it cannot be converted. */
     data object Unsupported : ImportedAmount
 }
 
-object EmailAmountConverter {
-    /**
-     * @param mailCurrency currency found in the e-mail, or null when the mail gave no currency (assumed to be the user's).
-     * @param rates rate table whose base is [mailCurrency], or null when it could not be loaded.
-     */
-    fun toUserCurrency(amount: Double, mailCurrency: String?, userCurrency: String, rates: Map<String, Double>?): ImportedAmount {
+object ImportedAmountConverter {
+    /** Currency must be explicitly supplied by the source; unknown currency remains unsupported. */
+    fun toUserCurrency(amount: Double, sourceCurrency: String, userCurrency: String, rates: Map<String, Double>?): ImportedAmount {
         val digits = CurrencyConversion.fractionDigits(userCurrency)
-        if (mailCurrency == null || mailCurrency == userCurrency) {
+        if (sourceCurrency == userCurrency) {
             return ImportedAmount.Ready(CurrencyConversion.round(amount, digits), null)
         }
         if (rates == null) return ImportedAmount.NeedsRates
-        val factor = CurrencyConversion.factor(rates, mailCurrency, userCurrency) ?: return ImportedAmount.Unsupported
-        val note = mailCurrency + " " + String.format(Locale.ENGLISH, "%.2f", amount)
+        val factor = CurrencyConversion.factor(rates, sourceCurrency, userCurrency) ?: return ImportedAmount.Unsupported
+        val note = sourceCurrency + " " + String.format(Locale.ENGLISH, "%.2f", amount)
         return ImportedAmount.Ready(CurrencyConversion.convert(amount, factor, userCurrency), note)
     }
 }

@@ -8,7 +8,6 @@ object AppLog {
     const val NET = "BP-Net"
     const val DB = "BP-DB"
     const val STATE = "BP-State"
-    const val EMAIL = "BP-Email"
     const val NAV = "BP-Nav"
 
     fun d(tag: String, msg: String) { if (BuildConfig.DEBUG) Log.d(tag, msg) }

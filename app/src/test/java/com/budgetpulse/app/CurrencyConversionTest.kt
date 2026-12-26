@@ -1,7 +1,7 @@
 package com.budgetpulse.app
 
 import com.budgetpulse.app.domain.logic.CurrencyConversion
-import com.budgetpulse.app.domain.logic.EmailAmountConverter
+import com.budgetpulse.app.domain.logic.ImportedAmountConverter
 import com.budgetpulse.app.domain.logic.ImportedAmount
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertNull
@@ -65,40 +65,37 @@ class CurrencyConversionTest {
         assertEquals(-200000.0, CurrencyConversion.convert(-12.5, 16000.0, "IDR"), 0.0)
     }
 
-    // ----------------------------------------------------------------- e-mail amounts
+    // ----------------------------------------------------------------- imported amounts
 
     @Test
-    fun email_sameCurrencyOrNoCurrency_isStoredAsIs() {
-        val same = EmailAmountConverter.toUserCurrency(150000.0, "IDR", "IDR", null)
+    fun importedAmount_sameCurrency_isStoredAsIs() {
+        val same = ImportedAmountConverter.toUserCurrency(150000.0, "IDR", "IDR", null)
         assertEquals(ImportedAmount.Ready(150000.0, null), same)
-        val none = EmailAmountConverter.toUserCurrency(25.5, null, "MYR", null)
-        assertEquals(ImportedAmount.Ready(25.5, null), none)
     }
 
     @Test
-    fun email_foreignCurrency_isConvertedAndKeepsTheOriginalInTheNote() {
-        // mail says USD 29.45, user works in IDR; rate table is based on USD
-        val r = EmailAmountConverter.toUserCurrency(29.45, "USD", "IDR", usdRates)
-        assertTrue(r is ImportedAmount.Ready)
-        r as ImportedAmount.Ready
-        assertEquals(471200.0, r.amount, 0.0)
-        assertEquals("USD 29.45", r.note)
+    fun importedAmount_foreignCurrency_isConvertedAndKeepsTheOriginalInTheNote() {
+        val result = ImportedAmountConverter.toUserCurrency(29.45, "USD", "IDR", usdRates)
+        assertTrue(result is ImportedAmount.Ready)
+        result as ImportedAmount.Ready
+        assertEquals(471200.0, result.amount, 0.0)
+        assertEquals("USD 29.45", result.note)
     }
 
     @Test
-    fun email_foreignCurrency_toTwoDecimalCurrency() {
-        val r = EmailAmountConverter.toUserCurrency(100.0, "MYR", "EUR", mapOf("MYR" to 1.0, "EUR" to 0.2))
-        r as ImportedAmount.Ready
-        assertEquals(20.0, r.amount, 0.0)
+    fun importedAmount_foreignCurrency_toTwoDecimalCurrency() {
+        val result = ImportedAmountConverter.toUserCurrency(100.0, "MYR", "EUR", mapOf("MYR" to 1.0, "EUR" to 0.2))
+        result as ImportedAmount.Ready
+        assertEquals(20.0, result.amount, 0.0)
     }
 
     @Test
-    fun email_withoutRates_isDeferredNotGuessed() {
-        assertEquals(ImportedAmount.NeedsRates, EmailAmountConverter.toUserCurrency(29.45, "USD", "IDR", null))
+    fun importedAmount_withoutRates_isDeferredNotGuessed() {
+        assertEquals(ImportedAmount.NeedsRates, ImportedAmountConverter.toUserCurrency(29.45, "USD", "IDR", null))
     }
 
     @Test
-    fun email_currencyMissingFromTheRateTable_isUnsupported() {
-        assertEquals(ImportedAmount.Unsupported, EmailAmountConverter.toUserCurrency(10.0, "UAH", "IDR", usdRates))
+    fun importedAmount_currencyMissingFromTheRateTable_isUnsupported() {
+        assertEquals(ImportedAmount.Unsupported, ImportedAmountConverter.toUserCurrency(10.0, "UAH", "IDR", usdRates))
     }
 }

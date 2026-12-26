@@ -31,7 +31,6 @@ import com.budgetpulse.app.ui.notifications.NotificationsScreen
 import com.budgetpulse.app.ui.onboarding.PickCurrencyScreen
 import com.budgetpulse.app.ui.onboarding.SignInScreen
 import com.budgetpulse.app.ui.onboarding.WelcomeScreen
-import com.budgetpulse.app.ui.settings.EmailScanScreen
 import com.budgetpulse.app.ui.settings.SettingsScreen
 import com.budgetpulse.app.ui.stats.StatsScreen
 import com.budgetpulse.app.ui.tips.TipsScreen
@@ -141,10 +140,7 @@ fun BudgetPulseRoot(windowSize: WindowSizeClass, prefs: UserPrefs, navController
             composable<Stats> { StatsScreen(widthClass) }
             composable<Market> { MarketScreen(widthClass) }
             composable<Tips> { TipsScreen(widthClass) }
-            composable<Settings> {
-                SettingsScreen(widthClass, onOpenEmailScan = { navController.navigate(EmailScan) })
-            }
-            composable<EmailScan> { EmailScanScreen(widthClass) }
+            composable<Settings> { SettingsScreen(widthClass) }
             composable<Notifications> {
                 NotificationsScreen(onOpenTransaction = { id -> navController.navigate(TransactionDetail(id)) })
             }

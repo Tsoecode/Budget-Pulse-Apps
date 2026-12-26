@@ -28,7 +28,7 @@ class NotificationsUiTest {
 
     private val now = System.currentTimeMillis()
     private val manual = AppNotification(1, TxSource.MANUAL, TxType.EXPENSE, "Lunch", Category.FOOD, 12.5, now, read = false, transactionId = 10L)
-    private val email = AppNotification(2, TxSource.EMAIL, TxType.INCOME, "ACME SDN BHD", Category.SALARY, 2300.0, now - 60_000, read = true, transactionId = 11L)
+    private val notificationImport = AppNotification(2, TxSource.NOTIFICATION, TxType.INCOME, "ACME SDN BHD", Category.SALARY, 2300.0, now - 60_000, read = true, transactionId = 11L)
 
     private fun show(state: NotificationsUiState, onOpen: (Long) -> Unit = {}, onClear: () -> Unit = {}) {
         rule.setContent { BudgetPulseTheme(ThemeMode.LIGHT) { NotificationsContent(state, onOpen, onClear) } }
@@ -36,7 +36,7 @@ class NotificationsUiTest {
 
     @Test
     fun listShowsEntriesWithWhereTheyCameFrom() {
-        show(NotificationsUiState(loading = false, items = listOf(manual, email), newIds = setOf(1L), currency = "USD"))
+        show(NotificationsUiState(loading = false, items = listOf(manual, notificationImport), newIds = setOf(1L), currency = "USD"))
         rule.onNodeWithText("Expense added").assertIsDisplayed()
         rule.onNodeWithText("Income added").assertIsDisplayed()
         rule.onNodeWithText("Food & Restaurants", substring = true).assertIsDisplayed()   // "... - Added manually - ..."

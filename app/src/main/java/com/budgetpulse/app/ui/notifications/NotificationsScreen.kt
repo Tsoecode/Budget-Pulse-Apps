@@ -2,6 +2,7 @@ package com.budgetpulse.app.ui.notifications
 
 import android.text.format.DateUtils
 import androidx.compose.foundation.background
+import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
@@ -17,7 +18,10 @@ import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.material3.MaterialTheme
+import androidx.compose.material3.Button
+import androidx.compose.material3.OutlinedButton
 import androidx.compose.material3.Text
+import com.budgetpulse.app.domain.model.PendingTransaction
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
 import androidx.compose.ui.Alignment
@@ -56,16 +60,40 @@ data class NotificationsUiState(
     val items: List<AppNotification> = emptyList(),
     /** Entries that were unread when the screen was opened (shown with a dot, although they are marked read at once). */
     val newIds: Set<Long> = emptySet(),
-    val currency: String = "USD"
+    val currency: String = "USD",
+    val pending: List<PendingTransaction> = emptyList(),
+    val pendingMessage: String? = null
 )
 
 class NotificationsViewModel(private val container: AppContainer) : ViewModel() {
     private val newIds = MutableStateFlow<Set<Long>>(emptySet())
 
+    private val pending = MutableStateFlow<List<PendingTransaction>>(emptyList())
+    private val pendingMessage = MutableStateFlow<String?>(null)
+
     val state: StateFlow<NotificationsUiState> = combine(
-        container.notificationRepository.observeAll(), container.userPreferences.prefs, newIds
-    ) { items, prefs, fresh -> NotificationsUiState(false, items, fresh, prefs.currency) }
-        .stateIn(viewModelScope, SharingStarted.WhileSubscribed(5000), NotificationsUiState())
+        container.notificationRepository.observeAll(), container.userPreferences.prefs, newIds, pending, pendingMessage
+    ) { items, prefs, fresh, suggestions, message ->
+        NotificationsUiState(false, items, fresh, prefs.currency, suggestions, message)
+    }.stateIn(viewModelScope, SharingStarted.WhileSubscribed(5000), NotificationsUiState())
+
+    init {
+        viewModelScope.launch {
+            container.pendingTransactionRepository.observeAll().collect { pending.value = it }
+        }
+    }
+
+    fun importPending(id: String) {
+        viewModelScope.launch {
+            pendingMessage.value = container.pendingTransactionRepository.import(id).exceptionOrNull()?.message
+        }
+    }
+
+    fun dismissPending(id: String) {
+        viewModelScope.launch { container.pendingTransactionRepository.dismiss(id) }
+    }
+
+    fun dismissPendingMessage() { pendingMessage.value = null }
 
     init {
         // Opening the list clears the bell badge: remember what was new, then mark everything as read.
@@ -85,11 +113,22 @@ fun NotificationsScreen(onOpenTransaction: (Long) -> Unit) {
     val container = LocalAppContainer.current
     val vm = appViewModel { NotificationsViewModel(container) }
     val state by vm.state.collectAsStateWithLifecycle()
-    NotificationsContent(state, onOpenTransaction, onClear = vm::clearAll)
+    NotificationsContent(
+        state, onOpenTransaction, onClear = vm::clearAll,
+        onImportPending = vm::importPending, onDismissPending = vm::dismissPending,
+        onDismissPendingMessage = vm::dismissPendingMessage
+    )
 }
 
 @Composable
-fun NotificationsContent(state: NotificationsUiState, onOpen: (Long) -> Unit, onClear: () -> Unit) {
+fun NotificationsContent(
+    state: NotificationsUiState,
+    onOpen: (Long) -> Unit,
+    onClear: () -> Unit,
+    onImportPending: (String) -> Unit = {},
+    onDismissPending: (String) -> Unit = {},
+    onDismissPendingMessage: () -> Unit = {}
+) {
     ScreenScaffold(
         title = "Notifications",
         actions = {
@@ -98,17 +137,52 @@ fun NotificationsContent(state: NotificationsUiState, onOpen: (Long) -> Unit, on
             }
         }
     ) {
-        when {
-            state.loading -> LoadingBox()
-            state.items.isEmpty() -> EmptyNotifications()
-            else -> LazyColumn(
+        if (state.loading) {
+            LoadingBox()
+        } else {
+            LazyColumn(
                 Modifier.fillMaxSize().padding(horizontal = 16.dp).testTag("notification_list"),
                 contentPadding = PaddingValues(top = 4.dp, bottom = 24.dp + LocalBottomInset.current),
                 verticalArrangement = Arrangement.spacedBy(10.dp)
             ) {
-                items(state.items, key = { it.id }) { n ->
-                    NotificationRow(n, state.currency, isNew = n.id in state.newIds, onClick = { n.transactionId?.let(onOpen) })
+                if (state.pending.isNotEmpty()) {
+                    item { Text("Pending bank suggestions", style = MaterialTheme.typography.titleMedium, fontWeight = FontWeight.SemiBold) }
+                    items(state.pending, key = { "pending:${it.id}" }) { item ->
+                        PendingNotificationRow(item, state.currency, onImport = { onImportPending(item.id) }, onDismiss = { onDismissPending(item.id) })
+                    }
                 }
+                if (state.pendingMessage != null) {
+                    item {
+                        Text(state.pendingMessage, color = MaterialTheme.colorScheme.error, modifier = Modifier.clickable { onDismissPendingMessage() })
+                    }
+                }
+                if (state.items.isNotEmpty()) {
+                    item { Text("Transaction activity", style = MaterialTheme.typography.titleMedium, fontWeight = FontWeight.SemiBold) }
+                    items(state.items, key = { "activity:${it.id}" }) { n ->
+                        NotificationRow(n, state.currency, isNew = n.id in state.newIds, onClick = { n.transactionId?.let(onOpen) })
+                    }
+                }
+                if (state.pending.isEmpty() && state.items.isEmpty()) item { EmptyNotifications() }
+            }
+        }
+    }
+}
+
+@Composable
+private fun PendingNotificationRow(
+    item: PendingTransaction,
+    currency: String,
+    onImport: () -> Unit,
+    onDismiss: () -> Unit
+) {
+    AppCard(Modifier.fillMaxWidth()) {
+        Column(Modifier.padding(14.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
+            Text(item.appName + " · " + item.description, style = MaterialTheme.typography.titleSmall, fontWeight = FontWeight.SemiBold)
+            Text("${item.type.name.lowercase().replaceFirstChar { it.uppercase() }} · ${formatMoney(item.amount, item.currencyCode)}${if (item.currencyCode != currency) " → $currency on import" else ""}")
+            Text(item.category.label + " · Review before importing", style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
+            Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                Button(onClick = onImport, modifier = Modifier.weight(1f)) { Text("Import") }
+                OutlinedButton(onClick = onDismiss, modifier = Modifier.weight(1f)) { Text("Dismiss") }
             }
         }
     }
@@ -120,7 +194,7 @@ private fun NotificationRow(n: AppNotification, currency: String, isNew: Boolean
     val badgeColor = if (income) MaterialTheme.colorScheme.tertiaryContainer else MaterialTheme.colorScheme.primaryContainer
     val badgeTint = if (income) MaterialTheme.colorScheme.onTertiaryContainer else MaterialTheme.colorScheme.onPrimaryContainer
     val headline = if (income) "Income added" else "Expense added"
-    val origin = if (n.source == TxSource.EMAIL) "Imported from e-mail" else "Added manually"
+    val origin = if (n.source == TxSource.NOTIFICATION) "Imported from bank notification" else "Added manually"
     val whenText = DateUtils.getRelativeTimeSpanString(
         n.timestamp, System.currentTimeMillis(), DateUtils.MINUTE_IN_MILLIS, DateUtils.FORMAT_ABBREV_RELATIVE
     ).toString()
@@ -156,7 +230,7 @@ private fun EmptyNotifications() {
         Spacer(Modifier.padding(6.dp))
         Text("No notifications yet", style = MaterialTheme.typography.titleMedium, fontWeight = FontWeight.SemiBold)
         Text(
-            "You will see a note here whenever a transaction is added by hand or imported from an e-mail.",
+            "You will see a note here whenever a transaction is added by hand or imported from a bank notification.",
             style = MaterialTheme.typography.bodyMedium, color = MaterialTheme.colorScheme.onSurfaceVariant, textAlign = TextAlign.Center
         )
     }

@@ -37,7 +37,7 @@ data class TransactionEntity(
     val note: String,
     val timestamp: Long,
     val source: TxSource,
-    /** E-mail Message-ID for imported rows: the unique index prevents importing the same mail twice. */
+    /** Source-specific identifier used to reject duplicate imported notifications. */
     val externalId: String?
 )
 
@@ -83,10 +83,23 @@ data class CurrencyConversionMarkerEntity(
     val operationId: String
 )
 
+@Entity(tableName = "pending_transactions")
+data class PendingTransactionEntity(
+    @PrimaryKey val id: String,
+    val packageName: String,
+    val appName: String,
+    val type: TxType,
+    val amount: Double,
+    val currencyCode: String,
+    val category: Category,
+    val description: String,
+    val timestamp: Long
+)
+
 @Entity(tableName = "notifications")
 data class NotificationEntity(
     @PrimaryKey(autoGenerate = true) val id: Long = 0,
-    /** TxSource name: MANUAL or EMAIL */
+    /** TxSource enum name. */
     val source: String,
     val isIncome: Boolean,
     val title: String,

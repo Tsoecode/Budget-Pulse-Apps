@@ -28,7 +28,7 @@ class NotificationRepository(private val dao: NotificationDao) {
         AppLog.d(AppLog.DB, "notifications cleared")
     }
 
-    /** Called when a transaction was stored (manually or from an e-mail). */
+    /** Called when a transaction was stored manually or imported from a bank notification. */
     suspend fun recordTransaction(tx: Transaction, transactionId: Long) {
         dao.insert(
             NotificationEntity(

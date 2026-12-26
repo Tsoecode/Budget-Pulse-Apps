@@ -1,7 +1,7 @@
 package com.budgetpulse.app.domain.model
 
 enum class TxType { EXPENSE, INCOME }
-enum class TxSource { MANUAL, EMAIL }
+enum class TxSource { MANUAL, NOTIFICATION }
 enum class AccountType(val label: String) { CASH("Cash"), BANK("Bank"), CARD("Card") }
 
 /** Transaction categories. colorArgb is used for charts and icons. */
@@ -67,15 +67,7 @@ data class CurrencyRates(
     val stale: Boolean = false
 )
 
-/** One e-mail pulled from the user inbox (never persisted, only parsed). */
-data class RawEmail(
-    val messageId: String,
-    val from: String,
-    val subject: String,
-    val body: String,
-    val receivedAt: Long
-)
-
+/** Parsed transaction details ready for review or import. */
 data class ParsedTransaction(
     val type: TxType,
     val amount: Double,
@@ -84,7 +76,7 @@ data class ParsedTransaction(
     val category: Category
 )
 
-/** One entry of the notification list: a transaction that was added by hand or imported from an e-mail. */
+/** One entry of the in-app notification list for a stored transaction. */
 data class AppNotification(
     val id: Long,
     val source: TxSource,

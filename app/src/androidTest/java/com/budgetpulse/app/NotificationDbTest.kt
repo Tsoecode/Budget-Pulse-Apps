@@ -42,17 +42,17 @@ class NotificationDbTest {
     @Test
     fun everyAddedTransactionBecomesAnUnreadNotification() = runBlocking {
         repo.recordTransaction(tx("Lunch", TxSource.MANUAL), 1)
-        repo.recordTransaction(tx("Salary", TxSource.EMAIL, TxType.INCOME, 2000.0), 2)
+        repo.recordTransaction(tx("Salary", TxSource.NOTIFICATION, TxType.INCOME, 2000.0), 2)
         assertEquals(2, repo.observeUnreadCount().first())
         val items = repo.observeAll().first()
-        assertEquals(setOf(TxSource.MANUAL, TxSource.EMAIL), items.map { it.source }.toSet())
+        assertEquals(setOf(TxSource.MANUAL, TxSource.NOTIFICATION), items.map { it.source }.toSet())
         assertTrue(items.any { it.type == TxType.INCOME && it.title == "Salary" })
     }
 
     @Test
     fun openingTheListClearsTheBadge_butRemembersWhichWereNew() = runBlocking {
         repo.recordTransaction(tx("A", TxSource.MANUAL), 1)
-        repo.recordTransaction(tx("B", TxSource.EMAIL), 2)
+        repo.recordTransaction(tx("B", TxSource.NOTIFICATION), 2)
         val fresh = repo.unreadIds()
         assertEquals(2, fresh.size)
         repo.markAllRead()

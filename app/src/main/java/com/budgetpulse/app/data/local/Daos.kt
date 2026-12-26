@@ -55,7 +55,7 @@ interface TransactionDao {
     @Query("SELECT * FROM transactions WHERE id = :id")
     suspend fun getById(id: Long): TransactionEntity?
 
-    /** IGNORE + unique externalId => returns -1 for an already-imported e-mail. */
+    /** IGNORE + unique externalId prevents duplicate imported notifications. */
     @Insert(onConflict = OnConflictStrategy.IGNORE)
     suspend fun insert(tx: TransactionEntity): Long
 
@@ -145,6 +145,21 @@ interface CurrencyConversionDao {
 
     @Insert(onConflict = OnConflictStrategy.REPLACE)
     suspend fun setMarker(marker: CurrencyConversionMarkerEntity)
+}
+
+@Dao
+interface PendingTransactionDao {
+    @Query("SELECT * FROM pending_transactions ORDER BY timestamp DESC")
+    fun observeAll(): Flow<List<PendingTransactionEntity>>
+
+    @Query("SELECT * FROM pending_transactions")
+    suspend fun getAll(): List<PendingTransactionEntity>
+
+    @Insert(onConflict = OnConflictStrategy.IGNORE)
+    suspend fun insert(item: PendingTransactionEntity): Long
+
+    @Query("DELETE FROM pending_transactions WHERE id = :id")
+    suspend fun delete(id: String): Int
 }
 
 @Dao

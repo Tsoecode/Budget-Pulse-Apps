@@ -51,7 +51,11 @@ fun TransactionRow(tx: Transaction, currency: String, onClick: () -> Unit, modif
         Spacer(Modifier.width(12.dp))
         Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(2.dp)) {
             Text(title, style = MaterialTheme.typography.bodyLarge, fontWeight = FontWeight.Medium, maxLines = 1, overflow = TextOverflow.Ellipsis)
-            val sub = tx.category.label + " - " + tx.formattedDate() + if (tx.source == TxSource.EMAIL) " - from e-mail" else ""
+            val source = when (tx.source) {
+                TxSource.NOTIFICATION -> " - from bank notification"
+                TxSource.MANUAL -> ""
+            }
+            val sub = tx.category.label + " - " + tx.formattedDate() + source
             Text(sub, style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant, maxLines = 1, overflow = TextOverflow.Ellipsis)
         }
         Spacer(Modifier.width(8.dp))

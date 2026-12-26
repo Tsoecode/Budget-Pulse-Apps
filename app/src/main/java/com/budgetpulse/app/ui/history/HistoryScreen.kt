@@ -185,7 +185,7 @@ fun TransactionDetailContent(
             DetailRow("Type", if (tx.type == TxType.EXPENSE) "Expense" else "Income")
             DetailRow("Account", accountName.ifBlank { "-" })
             DetailRow("Date", tx.formattedDate())
-            DetailRow("Source", if (tx.source == TxSource.EMAIL) "Imported from e-mail" else "Added manually")
+            DetailRow("Source", if (tx.source == TxSource.NOTIFICATION) "Imported from bank notification" else "Added manually")
             Row(horizontalArrangement = Arrangement.spacedBy(12.dp)) {
                 OutlinedButton(onClick = onEdit, modifier = Modifier.weight(1f).testTag("btn_edit")) {
                     AppIcon(R.drawable.ic_edit, contentDescription = null, modifier = Modifier.size(18.dp))

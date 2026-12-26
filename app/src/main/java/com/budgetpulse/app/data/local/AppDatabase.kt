@@ -11,9 +11,9 @@ import androidx.sqlite.db.SupportSQLiteDatabase
     entities = [
         AccountEntity::class, TransactionEntity::class, BudgetEntity::class,
         GoalEntity::class, NewsEntity::class, RatesCacheEntity::class, NotificationEntity::class,
-        CurrencyConversionMarkerEntity::class
+        CurrencyConversionMarkerEntity::class, PendingTransactionEntity::class
     ],
-    version = 5,
+    version = 6,
     exportSchema = false
 )
 abstract class AppDatabase : RoomDatabase() {
@@ -24,6 +24,7 @@ abstract class AppDatabase : RoomDatabase() {
     abstract fun newsDao(): NewsDao
     abstract fun ratesDao(): RatesDao
     abstract fun notificationDao(): NotificationDao
+    abstract fun pendingTransactionDao(): PendingTransactionDao
     abstract fun currencyConversionDao(): CurrencyConversionDao
 
     companion object {
@@ -87,9 +88,27 @@ abstract class AppDatabase : RoomDatabase() {
             }
         }
 
+        /** v5 -> v6: persist Android bank-notification suggestions pending user review. */
+        val MIGRATION_5_6 = object : Migration(5, 6) {
+            override fun migrate(db: SupportSQLiteDatabase) {
+                db.execSQL(
+                    "CREATE TABLE IF NOT EXISTS pending_transactions (" +
+                        "id TEXT NOT NULL PRIMARY KEY, " +
+                        "packageName TEXT NOT NULL, " +
+                        "appName TEXT NOT NULL, " +
+                        "type TEXT NOT NULL, " +
+                        "amount REAL NOT NULL, " +
+                        "currencyCode TEXT NOT NULL, " +
+                        "category TEXT NOT NULL, " +
+                        "description TEXT NOT NULL, " +
+                        "timestamp INTEGER NOT NULL)"
+                )
+            }
+        }
+
         fun build(context: Context): AppDatabase =
             Room.databaseBuilder(context, AppDatabase::class.java, "budgetpulse.db")
-                .addMigrations(MIGRATION_1_2, MIGRATION_2_3, MIGRATION_3_4, MIGRATION_4_5)
+                .addMigrations(MIGRATION_1_2, MIGRATION_2_3, MIGRATION_3_4, MIGRATION_4_5, MIGRATION_5_6)
                 .build()
     }
 }

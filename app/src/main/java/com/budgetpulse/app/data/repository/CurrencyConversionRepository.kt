@@ -33,7 +33,7 @@ data class ConversionSummary(val transactions: Int, val accounts: Int, val limit
  *  - [preview] fetches the freshest rate and refuses to continue on stale/offline data,
  *  - [convertAll] changes all Room tables inside ONE database transaction (all-or-nothing) and then stores
  *    the new currency in DataStore,
- *  - both share [lock] with the e-mail importer so a background sync can never insert a row half-way through.
+ *  - both share [lock] with notification imports so a conversion cannot race an inserted transaction.
  */
 class CurrencyConversionRepository(
     private val database: AppDatabase,

@@ -30,7 +30,7 @@ import androidx.lifecycle.ViewModel
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import androidx.lifecycle.viewModelScope
 import com.budgetpulse.app.di.AppContainer
-import com.budgetpulse.app.domain.logic.MailProviders
+import com.budgetpulse.app.domain.logic.isValidEmail
 import com.budgetpulse.app.ui.common.*
 import com.budgetpulse.app.ui.theme.BrandOrange
 import com.budgetpulse.app.ui.theme.BrandPeach
@@ -145,7 +145,7 @@ fun WelcomeScreen(onGetStarted: () -> Unit) {
 fun SignInScreen(onBack: () -> Unit, onContinue: (name: String, email: String) -> Unit) {
     var name by rememberSaveable { mutableStateOf("") }
     var email by rememberSaveable { mutableStateOf("") }
-    val valid = name.isNotBlank() && MailProviders.isValidEmail(email)
+    val valid = name.isNotBlank() && isValidEmail(email)
     AuthBackground(
         footer = { PillButton("Continue", { onContinue(name.trim(), email.trim()) }, Modifier.fillMaxWidth(), enabled = valid) }
     ) {
@@ -173,7 +173,7 @@ fun SignInScreen(onBack: () -> Unit, onContinue: (name: String, email: String) -
         OutlinedTextField(
             value = email, onValueChange = { email = it }, label = { Text("Email") }, singleLine = true,
             leadingIcon = { AppIcon(R.drawable.ic_email, contentDescription = null) },
-            isError = email.isNotEmpty() && !MailProviders.isValidEmail(email),
+            isError = email.isNotEmpty() && !isValidEmail(email),
             supportingText = { Text("Stored on this device only.") },
             keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Email, imeAction = ImeAction.Done),
             modifier = Modifier.fillMaxWidth()
