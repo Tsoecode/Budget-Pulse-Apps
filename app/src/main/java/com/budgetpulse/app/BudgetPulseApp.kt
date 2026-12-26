@@ -7,6 +7,13 @@ import coil.disk.DiskCache
 import coil.memory.MemoryCache
 import com.budgetpulse.app.di.AppContainer
 import com.budgetpulse.app.di.DefaultAppContainer
+import com.arb.listener.ListenerArb
+import com.arb.listener.ListenerArbCallback
+import com.arb.listener.data.CapturedLogEntity
+import com.arb.listener.data.InstalledAppsRepository
+import com.arb.listener.data.ListenerArbDatabase
+import com.arb.listener.ui.BankAppPickerViewModel
+import com.budgetpulse.app.domain.logic.ListenerArbPendingHandoff
 import com.budgetpulse.app.ui.common.PerfTier
 import com.budgetpulse.app.ui.common.Performance
 import com.budgetpulse.app.util.AppLog
@@ -31,8 +38,29 @@ class BudgetPulseApp : Application(), ImageLoaderFactory {
     override fun onCreate() {
         super.onCreate()
         container = DefaultAppContainer(this)
+        ListenerArb.init(this, callback = object : ListenerArbCallback {
+            private val handoff by lazy { ListenerArbPendingHandoff(container.pendingTransactionRepository) }
+
+            override suspend fun onNotificationCaptured(event: CapturedLogEntity) {
+                if (!handoff.onCaptured(event)) error("Notification was not recognized as a transaction")
+            }
+        })
         AppLog.i(AppLog.STATE, "BudgetPulse started")
         container.applicationScope.launch {
+            val capturedDao = ListenerArb.database.capturedLogDao()
+            capturedDao.getUnprocessed().forEach { event ->
+                runCatching { ListenerArb.captureCallback?.onNotificationCaptured(event) }
+                    .onSuccess {
+                        if (ListenerArb.captureCallback != null) capturedDao.markProcessed(event.id)
+                    }
+                    .onFailure { AppLog.e(AppLog.STATE, "Captured notification handoff failed; will retry on next app start", it) }
+            }
+            // Older app builds marked captures processed even when their parser rejected them. Re-run
+            // those rows once; notification external IDs make successful history imports idempotent.
+            capturedDao.getRecentProcessed(limit = 100).forEach { event ->
+                runCatching { ListenerArb.captureCallback?.onNotificationCaptured(event) }
+                    .onFailure { AppLog.e(AppLog.STATE, "Previously processed notification replay failed", it) }
+            }
             container.currencyConversionRepository.reconcilePending().onFailure {
                 AppLog.e(AppLog.DB, "pending currency conversion recovery is still required", it)
             }

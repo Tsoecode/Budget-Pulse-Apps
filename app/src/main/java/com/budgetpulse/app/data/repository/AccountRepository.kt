@@ -8,6 +8,7 @@ import com.budgetpulse.app.domain.model.Account
 import com.budgetpulse.app.domain.model.AccountType
 import com.budgetpulse.app.util.AppLog
 import kotlinx.coroutines.flow.Flow
+import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.flow.map
 
 sealed interface AccountDeleteResult {
@@ -29,6 +30,18 @@ class AccountRepository(private val database: AppDatabase) {
         dao.insert(Account(name = "Cash wallet", type = AccountType.CASH, colorArgb = 0xFFE4572E, initialBalance = 0.0).toEntity())
         dao.insert(Account(name = "Bank account", type = AccountType.BANK, colorArgb = 0xFF3B82C4, initialBalance = 0.0).toEntity())
         AppLog.d(AppLog.DB, "seeded default accounts")
+    }
+
+    /** Returns the user's bank account, creating the default bank account if needed. */
+    suspend fun bankAccountForImport(): Account {
+        val existingBankAccount = observeAll().first().firstOrNull { it.type == AccountType.BANK }
+        if (existingBankAccount != null) return existingBankAccount
+
+        val accountId = dao.insert(
+            Account(name = "Bank account", type = AccountType.BANK, colorArgb = 0xFF3B82C4, initialBalance = 0.0).toEntity()
+        )
+        return dao.getById(accountId)?.toDomain()
+            ?: error("Could not create a bank account for the imported transaction.")
     }
 
     suspend fun add(account: Account): Long = dao.insert(account.toEntity()).also {

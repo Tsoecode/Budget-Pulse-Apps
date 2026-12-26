@@ -33,13 +33,21 @@ class PendingTransactionRepository(
     suspend fun import(id: String): Result<Long> = runCatching {
         val item = find(id)
             ?: error("This suggestion is no longer available.")
-        val account = accounts.observeAll().first().firstOrNull()
-            ?: error("Create an account before importing a transaction.")
+        val transactionId = saveNotificationTransaction(item)
+        dao.delete(id)
+        transactionId
+    }
+
+    /** Saves a parsed, selected-bank-app notification directly to transaction history. */
+    suspend fun importCaptured(item: PendingTransaction): Long = saveNotificationTransaction(item)
+
+    private suspend fun saveNotificationTransaction(item: PendingTransaction): Long {
+        val account = accounts.bankAccountForImport()
         val userCurrency = prefs.prefs.first().currency
         val rates = if (item.currencyCode == userCurrency) null else currency.getRates(item.currencyCode).getOrThrow().rates
         val converted = ImportedAmountConverter.toUserCurrency(item.amount, item.currencyCode, userCurrency, rates)
         val ready = converted as? ImportedAmount.Ready
-            ?: error("Could not safely convert ${item.currencyCode} to $userCurrency. Suggestion remains pending.")
+            ?: error("Could not safely convert ${item.currencyCode} to $userCurrency.")
         val note = if (ready.note != null) "${item.description} (${ready.note})" else item.description
         val transaction = Transaction(
             accountId = account.id,
@@ -52,10 +60,12 @@ class PendingTransactionRepository(
             externalId = "notification:${item.id}"
         )
         val transactionId = transactions.importFromNotification(transaction)
-            ?: error("This notification was already imported.")
-        dao.delete(id)
+        if (transactionId == null) {
+            AppLog.i(AppLog.DB, "notification already exists; treating replay as complete")
+            return -1L
+        }
         AppLog.i(AppLog.DB, "notification transaction imported")
-        transactionId
+        return transactionId
     }
 
     private fun PendingTransactionEntity.toDomain() = PendingTransaction(

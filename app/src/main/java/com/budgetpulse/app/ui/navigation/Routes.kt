@@ -16,6 +16,7 @@ import kotlinx.serialization.Serializable
 @Serializable object Market
 @Serializable object Tips
 @Serializable object Settings
+@Serializable object AutomaticScannerRoute
 @Serializable object Notifications
 
 @Serializable data class TransactionForm(val transactionId: Long = -1L, val startAsIncome: Boolean = false)

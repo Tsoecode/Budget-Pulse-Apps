@@ -1,6 +1,10 @@
 package com.budgetpulse.app.ui.settings
 
 import com.budgetpulse.app.R
+import android.provider.Settings as AndroidSettings
+import com.arb.listener.ListenerArb
+import com.arb.listener.data.InstalledAppsRepository
+import com.arb.listener.service.ListenerStatusTracker
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.rememberScrollState
@@ -29,7 +33,10 @@ import java.util.Date
 
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
-fun SettingsScreen(widthClass: WindowWidthSizeClass) {
+fun SettingsScreen(
+    widthClass: WindowWidthSizeClass,
+    onOpenAutomaticScanner: () -> Unit = {}
+) {
     val container = LocalAppContainer.current
     val context = LocalContext.current
     val vm = appViewModel { SettingsViewModel(container) }
@@ -38,7 +45,6 @@ fun SettingsScreen(widthClass: WindowWidthSizeClass) {
     var confirmClear by remember { mutableStateOf(false) }
     var confirmLogout by remember { mutableStateOf(false) }
     var editProfile by remember { mutableStateOf(false) }
-
     LaunchedEffect(state.notice) {
         state.notice?.let { snackbar.showSnackbar(it); vm.dismissNotice() }
     }
@@ -111,12 +117,22 @@ fun SettingsScreen(widthClass: WindowWidthSizeClass) {
 
                 AppCard {
                     Column(Modifier.padding(16.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
-                        Text("Bank notifications", style = MaterialTheme.typography.titleMedium, fontWeight = FontWeight.SemiBold)
+                        Text("Automatic Scanner", style = MaterialTheme.typography.titleMedium, fontWeight = FontWeight.SemiBold)
                         Text("Allow BudgetPulse to read notifications so it can suggest transactions for your review. Nothing is imported automatically.", style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
                         OutlinedButton(
-                            onClick = { context.startActivity(android.content.Intent("android.settings.ACTION_NOTIFICATION_LISTENER_SETTINGS")) },
+                            onClick = { context.startActivity(android.content.Intent(AndroidSettings.ACTION_NOTIFICATION_LISTENER_SETTINGS)) },
                             modifier = Modifier.fillMaxWidth().testTag("btn_notification_access")
                         ) { Text("Open notification access settings") }
+                        OutlinedButton(
+                            onClick = onOpenAutomaticScanner,
+                            modifier = Modifier.fillMaxWidth().testTag("btn_select_bank_apps")
+                        ) { Text("Configure Automatic Scanner") }
+                        Text("Android may pause background listeners; capture is best effort, not guaranteed 24/7.", style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
+                        val listenerEnabled = remember { mutableStateOf(ListenerStatusTracker.isNotificationAccessEnabled(context)) }
+                        LaunchedEffect(Unit) {
+                            listenerEnabled.value = ListenerStatusTracker.isNotificationAccessEnabled(context)
+                        }
+                        Text(if (listenerEnabled.value) "Notification access enabled" else "Notification access required", style = MaterialTheme.typography.labelMedium, color = if (listenerEnabled.value) MaterialTheme.colorScheme.tertiary else MaterialTheme.colorScheme.error)
                     }
                 }
 
@@ -151,6 +167,7 @@ fun SettingsScreen(widthClass: WindowWidthSizeClass) {
         }
         SnackbarHost(snackbar, Modifier.align(Alignment.BottomCenter).padding(16.dp))
     }
+
 
     if (confirmClear) {
         AlertDialog(

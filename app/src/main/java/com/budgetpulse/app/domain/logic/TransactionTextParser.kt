@@ -8,25 +8,28 @@ import com.budgetpulse.app.domain.model.TxType
 object TransactionTextParser {
     private val bankAppKeywords = listOf(
         "bca", "mandiri", "bni", "bri", "cimb", "maybank", "jago", "seabank", "permata", "danamon",
-        "ocbc", "hsbc", "uob", "gopay", "ovo", "dana", "shopeepay", "linkaja", "paypal", "wise", "bank",
+        "ocbc", "hsbc", "uob", "gopay", "ovo", "dana", "shopeepay", "linkaja", "paypal", "wise", "bank", "blu", "mybca",
         "klikbca", "livin", "brimo"
     )
 
     private val excluded = listOf(
         "otp", "kode verifikasi", "verification code", "one-time password", "one time password",
         "password", "promo", "newsletter", "e-statement", "estatement", "rekening koran",
-        "monthly statement", "lupa pin", "reset pin", "gagal", "failed", "fail"
+        "monthly statement", "lupa pin", "reset pin", "transaksi gagal", "transfer gagal",
+        "pembayaran gagal", "transaction failed", "transfer failed", "payment failed"
     )
     private val strongIncome = listOf(
-        "payment received", "pembayaran diterima", "dana masuk", "transfer masuk", "incoming transfer",
+        "payment received", "pembayaran diterima", "dana masuk", "ada dana masuk", "kamu menerima dana",
+        "transfer masuk", "incoming transfer", "menerima transfer saldo", "kamu menerima transfer",
         "has been credited", "dikreditkan", "credited to your", "menerima transfer", "you received",
         "anda menerima", "salary", "gaji", "payroll", "refund", "pengembalian dana"
     )
     private val strongExpense = listOf(
-        "has been debited", "debited from", "didebet", "pembayaran berhasil", "payment successful",
+        "has been debited", "debited from", "didebet", "pengeluaran", "pembayaran berhasil", "payment successful",
         "successful payment", "tarik tunai", "cash withdrawal", "transfer keluar", "anda telah membayar",
         "purchase", "pembelian", "you paid", "you spent", "dibebankan", "charged",
-        "transfer berhasil", "transfer successful"
+        "transfer berhasil", "transfer successful", "qris berhasil", "berhasil mengirimkan dana", "successful transfer", "sent money",
+        "realtime transfer", "real-time transfer", "melakukan transfer real-time", "melakukan transfer realtime"
     )
     private val weakIncome = listOf("credited", "kredit", "received", "diterima", "deposit", "setoran", "cashback")
     private val weakExpense = listOf("debit", "debited", "payment", "paid", "pembayaran", "withdrawal", "spent", "bayar")
@@ -41,7 +44,7 @@ object TransactionTextParser {
     private val merchantLabel = Regex("""(?i)(?:produk|perusahaan|pembayaran|pembayaran ke|warung|toko|penerima|recipient|beneficiary|nama merchant|merchant name|merchant)\s*[:\-]\s*([^\n\r;]{2,60})""")
     private val partyLabel = Regex("""(?im)^\s*(?:penerima|recipient|beneficiary|nama merchant|merchant name|merchant)\s*[:\-]?\s*([^\n\r;]{2,60})""")
     private val merchantPrep = Regex("""(?i)\b(?:at|di|to|ke|from|dari|untuk|kepada)\s+([A-Za-z0-9][A-Za-z0-9 &'\-]{2,40})""")
-    private val merchantCut = Regex("""(?i)\s+(?:on|pada|dengan|using|via|tanggal|date|ref|reference|with|successfully|berhasil)\b.*""")
+    private val merchantCut = Regex("""(?i)\s+(?:(?:rp\.?|idr|myr|rm|usd|sgd|eur|gbp|jpy|aud)\s*[0-9][0-9.,]*|on|pada|dengan|using|via|tanggal|date|ref|reference|with|successfully|berhasil)\b.*""")
     private val merchantStop = listOf("your", "account", "rekening", "anda", "the ", "card", "kartu", "a/c", "acc ")
     private val categoryRules: List<Pair<Category, List<String>>> = listOf(
         Category.FOOD to listOf("grabfood", "gofood", "shopeefood", "kfc", "mcd", "mcdonald", "starbucks", "restaurant", "resto", "cafe", "coffee", "kopi", "food", "pizza", "burger", "bakery", "warung", "makan", "ayam", "nasi", "rice", "minuman", "juice", "ice", "kedai"),
@@ -67,12 +70,16 @@ object TransactionTextParser {
         if (excluded.any(lower::contains)) return null
         val hit = extractAmount(text) ?: return null
         if (hit.value <= 0.0) return null
-        val type = detectType(sentenceContext(lower, hit.start)) ?: detectType(lower) ?: return null
-        val merchant = extractMerchant(text)
-        val source = (merchant ?: title.trim()).replace(Regex("\\s+"), " ").trim().ifBlank { "Bank transaction" }
+        val warningStart = Regex("(?i)\\\\b(if you did not|jika kamu tidak|jika anda tidak)\\\\b")
+            .find(text, startIndex = hit.start)?.range?.first ?: text.length
+        val transactionText = text.substring(0, warningStart)
+        val transactionLower = transactionText.lowercase()
+        val type = detectType(sentenceContext(transactionLower, hit.start)) ?: detectType(transactionLower) ?: return null
+        val merchant = extractMerchant(transactionText)
+        val source = (merchant ?: title.trim()).replace(Regex("\\\\s+"), " ").trim().ifBlank { "Bank transaction" }
         val words = source.split(" ")
         val description = if (words.size > 5) words.take(5).joinToString(" ") + "..." else source
-        return ParsedTransaction(type, hit.value, hit.currency, description, guessCategory(type, (merchant ?: "") + " " + title + " " + body.take(300)))
+        return ParsedTransaction(type, hit.value, hit.currency, description, guessCategory(type, (merchant ?: "") + " " + title + " " + transactionText.take(300)))
     }
 
     private fun detectType(raw: String): TxType? {
@@ -107,7 +114,10 @@ object TransactionTextParser {
         if (hits.isEmpty()) return null
         val usable = hits.filter { hit ->
             val context = text.lowercase().substring(maxOf(0, hit.start - 25), hit.start)
-            listOf("saldo", "balance", "limit", "available", "tersedia").none(context::contains)
+            val referenceContext = text.lowercase().substring(maxOf(0, hit.start - 24), hit.start)
+            val isBalanceAmount = listOf("balance", "limit", "available", "tersedia").any(context::contains) ||
+                ("saldo" in context && "transfer" !in context && "senilai" !in context)
+            !isBalanceAmount && listOf("ref", "reference", "rekening", "account", "acc.", "#").none(referenceContext::contains)
         }.sortedBy(AmountHit::start)
         if (usable.isEmpty()) return null
         val labelled = usable.filter { hit ->

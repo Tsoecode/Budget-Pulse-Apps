@@ -62,6 +62,25 @@ class AccountMergeDbTest {
     }
 
     @Test
+    fun notificationImportUsesBankAccountEvenWhenCashAccountWasCreatedFirst() = runBlocking {
+        val cashId = accounts.add(Account(name = "Cash", type = AccountType.CASH, colorArgb = 1))
+        val bankId = accounts.add(Account(name = "Bank", type = AccountType.BANK, colorArgb = 2))
+
+        assertEquals(bankId, accounts.bankAccountForImport().id)
+        assertEquals(cashId, accounts.observeAll().first().first { it.type == AccountType.CASH }.id)
+    }
+
+    @Test
+    fun notificationImportCreatesBankAccountWhenOnlyCashAccountExists() = runBlocking {
+        accounts.add(Account(name = "Cash", type = AccountType.CASH, colorArgb = 1))
+
+        val importedAccount = accounts.bankAccountForImport()
+
+        assertEquals(AccountType.BANK, importedAccount.type)
+        assertEquals("Bank account", importedAccount.name)
+    }
+
+    @Test
     fun lastRemainingAccountCannotBeDeleted() = runBlocking {
         val onlyId = accounts.add(Account(name = "Only", type = AccountType.CASH, colorArgb = 1))
         assertEquals(AccountDeleteResult.LastAccount, accounts.deleteOrMerge(onlyId))

@@ -53,6 +53,7 @@ fun TransactionRow(tx: Transaction, currency: String, onClick: () -> Unit, modif
             Text(title, style = MaterialTheme.typography.bodyLarge, fontWeight = FontWeight.Medium, maxLines = 1, overflow = TextOverflow.Ellipsis)
             val source = when (tx.source) {
                 TxSource.NOTIFICATION -> " - from bank notification"
+                TxSource.EMAIL -> " - legacy import"
                 TxSource.MANUAL -> ""
             }
             val sub = tx.category.label + " - " + tx.formattedDate() + source

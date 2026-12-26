@@ -120,6 +120,7 @@ fun Modifier.appBackground(): Modifier {
         .background(Brush.verticalGradient(0f to top, 0.22f to mid, 0.5f to base.copy(alpha = 0f), 1f to base.copy(alpha = 0f)))
 }
 
+
 @Composable
 fun GlassPanel(
     source: GlassSource?,

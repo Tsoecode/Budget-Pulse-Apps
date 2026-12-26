@@ -1,7 +1,7 @@
 package com.budgetpulse.app.domain.model
 
 enum class TxType { EXPENSE, INCOME }
-enum class TxSource { MANUAL, NOTIFICATION }
+enum class TxSource { MANUAL, NOTIFICATION, EMAIL }
 enum class AccountType(val label: String) { CASH("Cash"), BANK("Bank"), CARD("Card") }
 
 /** Transaction categories. colorArgb is used for charts and icons. */

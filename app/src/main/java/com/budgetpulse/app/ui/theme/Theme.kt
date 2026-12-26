@@ -80,8 +80,6 @@ fun BudgetPulseTheme(themeMode: ThemeMode, content: @Composable () -> Unit) {
     }
     val scheme = if (dark) DarkColors else LightColors
     MaterialTheme(colorScheme = scheme, typography = Typography(), shapes = AppShapes) {
-        // Without a Surface at the root, Text and Icon default to BLACK, which is unreadable on the dark theme.
-        // Providing the content colour here makes every Text / Icon legible on both themes.
         CompositionLocalProvider(LocalContentColor provides scheme.onBackground, content = content)
     }
 }
