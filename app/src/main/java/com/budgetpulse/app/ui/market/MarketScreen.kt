@@ -188,7 +188,7 @@ private fun RatesListCard(state: MarketUiState, data: CurrencyRates, onQuery: (S
         Column(Modifier.padding(16.dp), verticalArrangement = Arrangement.spacedBy(4.dp)) {
             Text("Prices against " + data.base, style = MaterialTheme.typography.titleMedium, fontWeight = FontWeight.SemiBold)
             Text(
-                "Each row shows 1 unit of the stronger currency, so the numbers stay short.",
+                "Currency prices in current market",
                 style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant
             )
             OutlinedTextField(
