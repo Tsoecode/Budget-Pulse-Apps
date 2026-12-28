@@ -109,7 +109,7 @@ fun SettingsScreen(
                             }
                         }
                         Text(
-                            "Changing the currency converts every saved amount (transactions, balances, limits, goals, savings target) at today's exchange rate.",
+                            "Changing the main currency converts saved transactions, balances, limits, goals, and your savings target using the current exchange rate.",
                             style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant
                         )
                     }
@@ -118,7 +118,7 @@ fun SettingsScreen(
                 AppCard {
                     Column(Modifier.padding(16.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
                         Text("Automatic Scanner", style = MaterialTheme.typography.titleMedium, fontWeight = FontWeight.SemiBold)
-                        Text("Allow BudgetPulse to read notifications so it can suggest transactions for your review. Nothing is imported automatically.", style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
+                        Text("Choose the bank apps to check. BudgetPulse will ask you to review each detected transaction before importing it.", style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
                         OutlinedButton(
                             onClick = { context.startActivity(android.content.Intent(AndroidSettings.ACTION_NOTIFICATION_LISTENER_SETTINGS)) },
                             modifier = Modifier.fillMaxWidth().testTag("btn_notification_access")
@@ -127,7 +127,7 @@ fun SettingsScreen(
                             onClick = onOpenAutomaticScanner,
                             modifier = Modifier.fillMaxWidth().testTag("btn_select_bank_apps")
                         ) { Text("Configure Automatic Scanner") }
-                        Text("Android may pause background listeners; capture is best effort, not guaranteed 24/7.", style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
+                        Text("Android can pause background listening, so some notifications may not be captured.", style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
                         val listenerEnabled = remember { mutableStateOf(ListenerStatusTracker.isNotificationAccessEnabled(context)) }
                         LaunchedEffect(Unit) {
                             listenerEnabled.value = ListenerStatusTracker.isNotificationAccessEnabled(context)
@@ -140,7 +140,7 @@ fun SettingsScreen(
                 AppCard {
                     Column(Modifier.padding(16.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
                         Text("Data", style = MaterialTheme.typography.titleMedium, fontWeight = FontWeight.SemiBold)
-                        Text("Everything is stored on this device only.", style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
+                        Text("Your finance records are stored on this device.", style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
                         OutlinedButton(
                             onClick = { confirmClear = true }, modifier = Modifier.fillMaxWidth(),
                             colors = ButtonDefaults.outlinedButtonColors(contentColor = MaterialTheme.colorScheme.error)

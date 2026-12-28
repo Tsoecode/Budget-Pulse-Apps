@@ -38,6 +38,8 @@ import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberCoroutineScope
+import androidx.lifecycle.Lifecycle
+import androidx.lifecycle.compose.LifecycleEventEffect
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
@@ -63,20 +65,29 @@ fun AutomaticScannerContent(
     modifier: Modifier = Modifier
 ) {
     val context = LocalContext.current
+    val lifecycleOwner = androidx.lifecycle.compose.LocalLifecycleOwner.current
     val scope = rememberCoroutineScope()
     val uiState by viewModel.uiState.collectAsState()
-    val isConnected by ListenerStatusTracker.isConnected.collectAsState()
-
+    val serviceConnected by ListenerStatusTracker.isConnected.collectAsState()
     var hasNotificationAccess by remember {
         mutableStateOf(ListenerStatusTracker.isNotificationAccessEnabled(context))
     }
+    var isConnected by remember { mutableStateOf(false) }
     var ignoringBattery by remember {
         mutableStateOf(ListenerStatusTracker.isIgnoringBatteryOptimizations(context))
     }
 
-    LaunchedEffect(Unit) {
+    LifecycleEventEffect(Lifecycle.Event.ON_RESUME) {
         hasNotificationAccess = ListenerStatusTracker.isNotificationAccessEnabled(context)
         ignoringBattery = ListenerStatusTracker.isIgnoringBatteryOptimizations(context)
+        isConnected = hasNotificationAccess && ListenerStatusTracker.isServiceBound(context)
+        if (hasNotificationAccess && !isConnected) {
+            ListenerStatusTracker.requestRebindListener(context)
+        }
+    }
+
+    LaunchedEffect(serviceConnected) {
+        isConnected = hasNotificationAccess && ListenerStatusTracker.isServiceBound(context)
     }
 
     Column(
@@ -85,12 +96,12 @@ fun AutomaticScannerContent(
             .padding(horizontal = 16.dp, vertical = 12.dp)
     ) {
         Text(
-            text = "Pilih Aplikasi Bank",
+            text = "Choose bank apps to monitor",
             style = MaterialTheme.typography.titleLarge,
             fontWeight = FontWeight.Bold
         )
         Text(
-            text = "Hanya notifikasi dari aplikasi yang dicentang yang akan ditangkap ListenerARB.",
+            text = "BudgetPulse looks for transaction alerts from selected apps. Review each suggestion before importing it.",
             style = MaterialTheme.typography.bodySmall,
             color = MaterialTheme.colorScheme.onSurfaceVariant
         )
@@ -116,17 +127,15 @@ fun AutomaticScannerContent(
                 }
             },
             onOpenBatterySettings = {
-                val intent = Intent(Settings.ACTION_REQUEST_IGNORE_BATTERY_OPTIMIZATIONS).apply {
+                val appBatterySettings = Intent(Settings.ACTION_APPLICATION_DETAILS_SETTINGS).apply {
                     data = Uri.parse("package:${context.packageName}")
                     addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
                 }
-                runCatching { context.startActivity(intent) }.onFailure {
-                    context.startActivity(
-                        Intent(Settings.ACTION_IGNORE_BATTERY_OPTIMIZATION_SETTINGS).apply {
-                            addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
-                        }
-                    )
+                val optimizationSettings = Intent(Settings.ACTION_IGNORE_BATTERY_OPTIMIZATION_SETTINGS).apply {
+                    addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
                 }
+                runCatching { context.startActivity(appBatterySettings) }
+                    .onFailure { runCatching { context.startActivity(optimizationSettings) } }
             }
         )
 
@@ -137,7 +146,7 @@ fun AutomaticScannerContent(
             onValueChange = viewModel::onSearchQueryChange,
             modifier = Modifier.fillMaxWidth(),
             singleLine = true,
-            label = { Text("Cari nama aplikasi bank atau package...") }
+            label = { Text("Search banking apps or package names...") }
         )
 
         Spacer(modifier = Modifier.height(8.dp))
@@ -149,12 +158,12 @@ fun AutomaticScannerContent(
             FilterChip(
                 selected = uiState.filter == BankAppPickerFilter.ALL,
                 onClick = { viewModel.onFilterChange(BankAppPickerFilter.ALL) },
-                label = { Text("Semua Aplikasi") }
+                label = { Text("All apps") }
             )
             FilterChip(
                 selected = uiState.filter == BankAppPickerFilter.SELECTED,
                 onClick = { viewModel.onFilterChange(BankAppPickerFilter.SELECTED) },
-                label = { Text("Dipantau (${uiState.selectedCount})") }
+                label = { Text("Selected (${uiState.selectedCount})") }
             )
         }
 
@@ -173,7 +182,7 @@ fun AutomaticScannerContent(
                 contentAlignment = Alignment.Center
             ) {
                 Text(
-                    text = "Tidak ada aplikasi yang cocok.",
+                    text = "No matching apps found.",
                     style = MaterialTheme.typography.bodyMedium,
                     color = MaterialTheme.colorScheme.onSurfaceVariant
                 )
@@ -208,9 +217,9 @@ private fun ListenerStatusBanner(
     onOpenBatterySettings: () -> Unit
 ) {
     val statusText = when {
-        !hasNotificationAccess -> "Izin Notification Access belum aktif"
-        !isConnected -> "Listener sedang terputus (perlu sambung ulang)"
-        else -> "Listener Aktif & Terhubung"
+        !hasNotificationAccess -> "Notification access is off"
+        !isConnected -> "Listener disconnected. Reconnect required."
+        else -> "Listener active and connected"
     }
 
     val containerColor = when {
@@ -231,7 +240,7 @@ private fun ListenerStatusBanner(
             if (!ignoringBattery) {
                 Spacer(modifier = Modifier.height(4.dp))
                 Text(
-                    text = "Disarankan matikan optimasi baterai agar sistem tidak memutus listener.",
+                    text = "Allow unrestricted background battery use to reduce the chance of Android pausing the listener.",
                     style = MaterialTheme.typography.bodySmall
                 )
             }
@@ -239,16 +248,16 @@ private fun ListenerStatusBanner(
             Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                 if (!hasNotificationAccess) {
                     Button(onClick = onOpenNotificationAccess) {
-                        Text("Buka Akses Notifikasi")
+                        Text("Open notification access")
                     }
                 } else if (!isConnected) {
                     Button(onClick = onForceReconnect) {
-                        Text("Hubungkan Ulang")
+                        Text("Reconnect listener")
                     }
                 }
                 if (!ignoringBattery) {
                     OutlinedButton(onClick = onOpenBatterySettings) {
-                        Text("Bebaskan Baterai")
+                        Text("Background battery settings")
                     }
                 }
             }
@@ -319,7 +328,7 @@ private fun BankAppRow(
                     text = if (item.isInstalled) {
                         item.packageName
                     } else {
-                        "${item.packageName} (tidak terpasang)"
+                        "${item.packageName} (not installed)"
                     },
                     style = MaterialTheme.typography.bodySmall,
                     color = MaterialTheme.colorScheme.onSurfaceVariant,

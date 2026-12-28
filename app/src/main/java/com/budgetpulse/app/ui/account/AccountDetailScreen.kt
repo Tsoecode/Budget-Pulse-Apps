@@ -114,7 +114,7 @@ fun AccountDetailScreen(
                     )
                 }
             }
-            Text("Mutations", style = MaterialTheme.typography.titleMedium, fontWeight = FontWeight.SemiBold, modifier = Modifier.padding(vertical = 8.dp))
+            Text("Transactions", style = MaterialTheme.typography.titleMedium, fontWeight = FontWeight.SemiBold, modifier = Modifier.padding(vertical = 8.dp))
             if (filtered.isEmpty()) {
                 Text("No ${filter.label.lowercase()} transactions for this account yet.", color = MaterialTheme.colorScheme.onSurfaceVariant)
             } else {
@@ -206,7 +206,7 @@ private fun MergeAccountDialog(
         text = {
             Column(verticalArrangement = Arrangement.spacedBy(4.dp)) {
                 Text(
-                    "Move ${formatMoney(balance, currency)} and $transactionsCount transaction(s) from ${source.name} to another account."
+                    "Move ${formatMoney(balance, currency)} and $transactionsCount ${if (transactionsCount == 1) "transaction" else "transactions"} from ${source.name} to another account."
                 )
                 Text("Choose the account that will receive the balance and transaction history:", modifier = Modifier.padding(top = 8.dp))
                 destinations.forEach { account ->

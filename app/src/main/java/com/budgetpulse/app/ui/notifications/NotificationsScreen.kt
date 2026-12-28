@@ -146,7 +146,7 @@ fun NotificationsContent(
                 verticalArrangement = Arrangement.spacedBy(10.dp)
             ) {
                 if (state.pending.isNotEmpty()) {
-                    item { Text("Pending bank suggestions", style = MaterialTheme.typography.titleMedium, fontWeight = FontWeight.SemiBold) }
+                    item { Text("Transactions to review", style = MaterialTheme.typography.titleMedium, fontWeight = FontWeight.SemiBold) }
                     items(state.pending, key = { "pending:${it.id}" }) { item ->
                         PendingNotificationRow(item, state.currency, onImport = { onImportPending(item.id) }, onDismiss = { onDismissPending(item.id) })
                     }
@@ -178,7 +178,7 @@ private fun PendingNotificationRow(
     AppCard(Modifier.fillMaxWidth()) {
         Column(Modifier.padding(14.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
             Text(item.appName + " · " + item.description, style = MaterialTheme.typography.titleSmall, fontWeight = FontWeight.SemiBold)
-            Text("${item.type.name.lowercase().replaceFirstChar { it.uppercase() }} · ${formatMoney(item.amount, item.currencyCode)}${if (item.currencyCode != currency) " → $currency on import" else ""}")
+            Text("${item.type.name.lowercase().replaceFirstChar { it.uppercase() }} · ${formatMoney(item.amount, item.currencyCode)}${if (item.currencyCode != currency) " · Converts to $currency when imported" else ""}")
             Text(item.category.label + " · Review before importing", style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
             Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                 Button(onClick = onImport, modifier = Modifier.weight(1f)) { Text("Import") }

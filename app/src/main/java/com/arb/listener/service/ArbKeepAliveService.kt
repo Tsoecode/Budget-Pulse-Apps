@@ -102,10 +102,10 @@ class ArbKeepAliveService : Service() {
         if (manager.getNotificationChannel(CHANNEL_ID) != null) return
         val channel = NotificationChannel(
             CHANNEL_ID,
-            "Layanan Pemantau Notifikasi",
+            "Notification listener",
             NotificationManager.IMPORTANCE_MIN
         ).apply {
-            description = "Menjaga pembaca notifikasi bank tetap aktif di latar belakang."
+            description = "Keeps the bank notification listener available in the background."
             setShowBadge(false)
             setSound(null, null)
             enableVibration(false)
@@ -118,8 +118,8 @@ class ArbKeepAliveService : Service() {
         val smallIconRes = applicationInfo.icon
         return NotificationCompat.Builder(this, CHANNEL_ID)
             .setSmallIcon(smallIconRes)
-            .setContentTitle("Pemantau Notifikasi Aktif")
-            .setContentText("Menunggu notifikasi dari aplikasi bank terpilih.")
+            .setContentTitle("Notification listener active")
+            .setContentText("Waiting for notifications from selected banking apps.")
             .setOngoing(true)
             .setSilent(true)
             .setOnlyAlertOnce(true)

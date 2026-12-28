@@ -2,6 +2,9 @@ package com.budgetpulse.app.ui.history
 
 import com.budgetpulse.app.R
 import android.content.Intent
+import android.graphics.drawable.Drawable
+import androidx.compose.ui.graphics.asImageBitmap
+import androidx.core.graphics.drawable.toBitmap
 import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.items
@@ -114,7 +117,7 @@ private fun ListPane(state: HistoryUiState, vm: HistoryViewModel, selectedId: Lo
         if (state.loading) {
             LoadingBox()
         } else if (state.groups.isEmpty()) {
-            EmptyHint(if (state.totalCount == 0) "No transactions yet. Tap Add to create one, or load demo data in Settings." else "No transactions match your filter.")
+            EmptyHint(if (state.totalCount == 0) "No transactions yet. Tap Add to record one." else "No transactions match these filters.")
         } else {
             LazyColumn(contentPadding = PaddingValues(bottom = 96.dp + LocalBottomInset.current), modifier = Modifier.testTag("history_list")) {
                 state.groups.forEach { group ->
@@ -185,7 +188,11 @@ fun TransactionDetailContent(
             DetailRow("Type", if (tx.type == TxType.EXPENSE) "Expense" else "Income")
             DetailRow("Account", accountName.ifBlank { "-" })
             DetailRow("Date", tx.formattedDate())
-            DetailRow("Source", if (tx.source == TxSource.NOTIFICATION) "Imported from bank notification" else "Added manually")
+            if (tx.source == TxSource.NOTIFICATION) {
+                BankingSourceRow(tx.resolvedSourcePackage())
+            } else {
+                DetailRow("Source", "Added manually")
+            }
             Row(horizontalArrangement = Arrangement.spacedBy(12.dp)) {
                 OutlinedButton(onClick = onEdit, modifier = Modifier.weight(1f).testTag("btn_edit")) {
                     AppIcon(R.drawable.ic_edit, contentDescription = null, modifier = Modifier.size(18.dp))
@@ -199,6 +206,43 @@ fun TransactionDetailContent(
                     Spacer(Modifier.width(8.dp)); Text("Delete")
                 }
             }
+        }
+    }
+}
+
+@Composable
+private fun BankingSourceRow(sourcePackage: String?) {
+    val context = LocalContext.current
+    var sourceIcon by remember(sourcePackage) { mutableStateOf<androidx.compose.ui.graphics.ImageBitmap?>(null) }
+    var sourceAppName by remember(sourcePackage) { mutableStateOf<String?>(null) }
+    LaunchedEffect(sourcePackage) {
+        val appInfo = sourcePackage?.let { packageName ->
+            runCatching { context.packageManager.getApplicationInfo(packageName, 0) }.getOrNull()
+        }
+        sourceAppName = appInfo?.let { info ->
+            runCatching { context.packageManager.getApplicationLabel(info).toString() }.getOrNull()
+        }
+        sourceIcon = appInfo?.let { info ->
+            runCatching {
+                context.packageManager.getApplicationIcon(info)
+                    .toBitmap(width = 96, height = 96)
+                    .asImageBitmap()
+            }.getOrNull()
+        }
+    }
+    Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
+        Text("Source", Modifier.weight(1f), color = MaterialTheme.colorScheme.onSurfaceVariant)
+        Text(
+            sourceAppName?.let { "Transaction from $it" } ?: "Transaction from banking app",
+            fontWeight = FontWeight.Medium
+        )
+        if (sourceIcon != null) {
+            Spacer(Modifier.width(8.dp))
+            androidx.compose.foundation.Image(
+                bitmap = sourceIcon!!,
+                contentDescription = sourceAppName ?: "Banking app",
+                modifier = Modifier.size(24.dp)
+            )
         }
     }
 }

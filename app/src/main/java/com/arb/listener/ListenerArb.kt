@@ -60,9 +60,6 @@ object ListenerArb {
         }
 
         watchdogScheduler.ensurePeriodicWatchdogScheduled()
-        if (config.enableKeepAliveService) {
-            ArbKeepAliveService.start(appContext)
-        }
         if (ListenerStatusTracker.isNotificationAccessEnabled(appContext) &&
             !ListenerStatusTracker.isConnected.value
         ) {

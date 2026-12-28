@@ -57,7 +57,8 @@ class PendingTransactionRepository(
             note = note,
             timestamp = item.timestamp,
             source = TxSource.NOTIFICATION,
-            externalId = "notification:${item.id}"
+            externalId = "notification:${item.id}",
+            sourcePackage = item.packageName
         )
         val transactionId = transactions.importFromNotification(transaction)
         if (transactionId == null) {

@@ -13,7 +13,7 @@ import androidx.sqlite.db.SupportSQLiteDatabase
         GoalEntity::class, NewsEntity::class, RatesCacheEntity::class, NotificationEntity::class,
         CurrencyConversionMarkerEntity::class, PendingTransactionEntity::class
     ],
-    version = 6,
+    version = 7,
     exportSchema = false
 )
 abstract class AppDatabase : RoomDatabase() {
@@ -106,9 +106,56 @@ abstract class AppDatabase : RoomDatabase() {
             }
         }
 
+        /** v6 -> v7: keep the originating installed app package on imported transactions. */
+        val MIGRATION_6_7 = object : Migration(6, 7) {
+            override fun migrate(db: SupportSQLiteDatabase) {
+                db.execSQL("ALTER TABLE transactions ADD COLUMN sourcePackage TEXT")
+            }
+        }
+
+        /** v5 -> v7: migrate through pending transaction support and source app identity. */
+        val MIGRATION_5_7 = object : Migration(5, 7) {
+            override fun migrate(db: SupportSQLiteDatabase) {
+                MIGRATION_5_6.migrate(db)
+                MIGRATION_6_7.migrate(db)
+            }
+        }
+
+        /** v4 -> v7: preserve existing monetary data and add pending scan/source metadata. */
+        val MIGRATION_4_7 = object : Migration(4, 7) {
+            override fun migrate(db: SupportSQLiteDatabase) {
+                MIGRATION_4_5.migrate(db)
+                MIGRATION_5_7.migrate(db)
+            }
+        }
+
+        /** v3 -> v7: preserve existing schema history while applying additive changes. */
+        val MIGRATION_3_7 = object : Migration(3, 7) {
+            override fun migrate(db: SupportSQLiteDatabase) {
+                MIGRATION_3_4.migrate(db)
+                MIGRATION_4_7.migrate(db)
+            }
+        }
+
+        /** v2 -> v7: apply all intervening migrations to older installs. */
+        val MIGRATION_2_7 = object : Migration(2, 7) {
+            override fun migrate(db: SupportSQLiteDatabase) {
+                MIGRATION_2_3.migrate(db)
+                MIGRATION_3_7.migrate(db)
+            }
+        }
+
+        /** v1 -> v7: apply all intervening migrations to original installs. */
+        val MIGRATION_1_7 = object : Migration(1, 7) {
+            override fun migrate(db: SupportSQLiteDatabase) {
+                MIGRATION_1_2.migrate(db)
+                MIGRATION_2_7.migrate(db)
+            }
+        }
+
         fun build(context: Context): AppDatabase =
             Room.databaseBuilder(context, AppDatabase::class.java, "budgetpulse.db")
-                .addMigrations(MIGRATION_1_2, MIGRATION_2_3, MIGRATION_3_4, MIGRATION_4_5, MIGRATION_5_6)
+                .addMigrations(MIGRATION_1_2, MIGRATION_2_3, MIGRATION_3_4, MIGRATION_4_5, MIGRATION_5_6, MIGRATION_6_7)
                 .build()
     }
 }

@@ -38,7 +38,8 @@ data class TransactionEntity(
     val timestamp: Long,
     val source: TxSource,
     /** Source-specific identifier used to reject duplicate imported notifications. */
-    val externalId: String?
+    val externalId: String?,
+    val sourcePackage: String? = null
 )
 
 @Entity(tableName = "budgets")

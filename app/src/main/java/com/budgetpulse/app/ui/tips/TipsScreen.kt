@@ -32,9 +32,9 @@ fun TipsScreen(widthClass: WindowWidthSizeClass) {
         item {
             AppCard(containerColor = MaterialTheme.colorScheme.primaryContainer) {
                 Column(Modifier.padding(16.dp)) {
-                    Text("Small habits, big difference", style = MaterialTheme.typography.titleMedium, color = MaterialTheme.colorScheme.onPrimaryContainer, fontWeight = FontWeight.SemiBold)
+                    Text("Simple ways to save", style = MaterialTheme.typography.titleMedium, color = MaterialTheme.colorScheme.onPrimaryContainer, fontWeight = FontWeight.SemiBold)
                     Text(
-                        "Nine practical ideas you can start today, plus an embedded beginner's guide from Bank Jago.",
+                        "Nine ideas for saving and managing everyday spending. Read the Bank Jago guide below for more.",
                         style = MaterialTheme.typography.bodyMedium, color = MaterialTheme.colorScheme.onPrimaryContainer
                     )
                 }

@@ -33,8 +33,16 @@ data class Transaction(
     val note: String,
     val timestamp: Long,
     val source: TxSource = TxSource.MANUAL,
-    val externalId: String? = null
-)
+    val externalId: String? = null,
+    val sourcePackage: String? = null
+) {
+    /** Notification IDs are formatted as notification:<package>:<opaque-id>. */
+    fun resolvedSourcePackage(): String? = sourcePackage ?: externalId
+        ?.takeIf { source == TxSource.NOTIFICATION }
+        ?.removePrefix("notification:")
+        ?.substringBefore(':')
+        ?.takeIf { it.contains('.') }
+}
 
 data class Account(
     val id: Long = 0,

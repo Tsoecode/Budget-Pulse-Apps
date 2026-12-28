@@ -127,15 +127,15 @@ private fun AuthBackground(footer: @Composable () -> Unit, content: @Composable 
 
 @Composable
 fun WelcomeScreen(onGetStarted: () -> Unit) {
-    AuthBackground(footer = { PillButton("Get Started", onGetStarted, Modifier.fillMaxWidth()) }) {
+    AuthBackground(footer = { PillButton("Set up profile", onGetStarted, Modifier.fillMaxWidth()) }) {
         Spacer(Modifier.height(32.dp))
         Mascot(Modifier.size(240.dp))
         Spacer(Modifier.height(24.dp))
-        Text("Hi! I'm a Manager!", style = MaterialTheme.typography.headlineLarge, fontWeight = FontWeight.Bold, textAlign = TextAlign.Center)
-        Text("Your financial assistant", style = MaterialTheme.typography.titleMedium, color = MaterialTheme.colorScheme.primary)
+        Text("Manage your money with confidence", style = MaterialTheme.typography.headlineLarge, fontWeight = FontWeight.Bold, textAlign = TextAlign.Center)
+        Text("A clear view of your money", style = MaterialTheme.typography.titleMedium, color = MaterialTheme.colorScheme.primary)
         Spacer(Modifier.height(12.dp))
         Text(
-            "I'll help you easily manage your money, plan budgets and achieve your financial goals.",
+            "Track income and spending, set monthly limits, and work toward savings goals.",
             style = MaterialTheme.typography.bodyLarge, textAlign = TextAlign.Center, color = MaterialTheme.colorScheme.onSurfaceVariant
         )
     }
@@ -156,11 +156,11 @@ fun SignInScreen(onBack: () -> Unit, onContinue: (name: String, email: String) -
         }
         Spacer(Modifier.height(8.dp))
         Text(
-            "Make your financial behavior better!", style = MaterialTheme.typography.headlineSmall,
+            "Set up your BudgetPulse profile", style = MaterialTheme.typography.headlineSmall,
             fontWeight = FontWeight.Bold, modifier = Modifier.fillMaxWidth()
         )
         Text(
-            "Create your profile to start your journey toward financial independence.",
+            "Add your name and email to create your local profile.",
             style = MaterialTheme.typography.bodyMedium, color = MaterialTheme.colorScheme.onSurfaceVariant, modifier = Modifier.fillMaxWidth()
         )
         Spacer(Modifier.height(24.dp))

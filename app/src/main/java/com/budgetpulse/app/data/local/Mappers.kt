@@ -10,8 +10,8 @@ import com.budgetpulse.app.domain.model.NewsItem
 import com.budgetpulse.app.domain.model.SavingsGoal
 import com.budgetpulse.app.domain.model.Transaction
 
-fun TransactionEntity.toDomain() = Transaction(id, accountId, type, amount, category, note, timestamp, source, externalId)
-fun Transaction.toEntity() = TransactionEntity(id, accountId, type, amount, category, note, timestamp, source, externalId)
+fun TransactionEntity.toDomain() = Transaction(id, accountId, type, amount, category, note, timestamp, source, externalId, sourcePackage)
+fun Transaction.toEntity() = TransactionEntity(id, accountId, type, amount, category, note, timestamp, source, externalId, sourcePackage)
 
 fun AccountEntity.toDomain() = Account(id, name, type, colorArgb, initialBalance)
 fun Account.toEntity() = AccountEntity(id, name, type, colorArgb, initialBalance)

@@ -264,12 +264,12 @@ private fun AddAccountCard(onAdd: () -> Unit) {
 @Composable
 private fun InsightCard(state: HomeUiState) {
     val text = when {
-        !state.hasTransactions -> "Add your first transaction and I'll start spotting trends for you."
+        !state.hasTransactions -> "Add a transaction to see your spending and income here."
         state.month.income > 0 && state.month.expense > state.month.income ->
-            "Heads up: you spent " + formatMoney(state.month.expense - state.month.income, state.currency) + " more than you earned this month."
+            "This month, you spent " + formatMoney(state.month.expense - state.month.income, state.currency) + " more than you earned."
         state.month.income > 0 ->
-            "Nice! You kept " + Math.round(state.month.savingsRate * 100) + "% of this month's income."
-        else -> "You've spent " + formatMoney(state.month.expense, state.currency) + " this month. Log your income to see your savings rate."
+            "You saved " + Math.round(state.month.savingsRate * 100) + "% of your income this month."
+        else -> "You spent " + formatMoney(state.month.expense, state.currency) + " this month. Add income to see how much you saved."
     }
     AppCard(containerColor = MaterialTheme.colorScheme.primaryContainer) {
         Row(Modifier.padding(16.dp), verticalAlignment = Alignment.CenterVertically) {
@@ -306,8 +306,8 @@ private fun SavingsTargetCard(state: HomeUiState) {
 private fun LimitsCard(state: HomeUiState, onOpenBudgets: () -> Unit) {
     AppCard {
         Column(Modifier.padding(16.dp), verticalArrangement = Arrangement.spacedBy(12.dp)) {
-            SectionHeader("Established limits", actionLabel = "View all", onAction = onOpenBudgets)
-            if (state.limits.isEmpty()) EmptyHint("No category limits yet. Set one in Budgets to get a warning before you overspend.")
+            SectionHeader("Spending limits", actionLabel = "View all", onAction = onOpenBudgets)
+            if (state.limits.isEmpty()) EmptyHint("Set a category limit in Budgets to track your spending.")
             state.limits.take(3).forEach { l ->
                 val over = l.progress.isOver
                 Column(verticalArrangement = Arrangement.spacedBy(6.dp)) {
@@ -378,7 +378,7 @@ private fun TipsTeaser(onOpenTips: () -> Unit) {
             Spacer(Modifier.width(12.dp))
             Column(Modifier.weight(1f)) {
                 Text("Savings tips for beginners", style = MaterialTheme.typography.titleSmall, fontWeight = FontWeight.SemiBold)
-                Text("Simple habits plus an embedded guide from Bank Jago.", style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
+                Text("Read saving tips and a guide from Bank Jago.", style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
             }
             AppIcon(R.drawable.ic_chevron_right, contentDescription = null)
         }

@@ -58,9 +58,6 @@ class ArbNotificationListenerService : NotificationListenerService() {
         runCatching {
             requestRebind(ComponentName(this, ArbNotificationListenerService::class.java))
         }
-        if (ListenerArb.isInitialized() && ListenerArb.config.enableKeepAliveService) {
-            ArbKeepAliveService.start(applicationContext)
-        }
     }
 
     override fun onDestroy() {

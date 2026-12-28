@@ -112,7 +112,7 @@ private fun StatusCard(data: CurrencyRates, stale: Boolean, onOpenSource: () -> 
                 AppIcon(if (stale) R.drawable.ic_cloud_off else R.drawable.ic_public, contentDescription = null, tint = MaterialTheme.colorScheme.primary)
                 Spacer(Modifier.width(8.dp))
                 Text(
-                    if (stale) "Offline - showing last saved rates" else "Live market rates",
+                    if (stale) "Offline. Showing saved rates." else "Current exchange rates.",
                     style = MaterialTheme.typography.titleSmall, fontWeight = FontWeight.SemiBold
                 )
             }

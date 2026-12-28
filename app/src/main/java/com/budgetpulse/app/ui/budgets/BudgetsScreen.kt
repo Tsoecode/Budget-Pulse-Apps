@@ -102,7 +102,7 @@ private fun TargetCard(state: BudgetsUiState, onEdit: () -> Unit) {
                 TextButton(onClick = onEdit, modifier = Modifier.testTag("btn_target")) { Text(if (state.savingsTarget > 0) "Change" else "Set target") }
             }
             if (state.savingsTarget <= 0) {
-                EmptyHint("Set how much you want to keep each month. Progress uses income minus expenses.")
+                EmptyHint("Set a monthly savings target. Progress is based on income minus expenses.")
             } else {
                 AnimatedProgressBar(f, MaterialTheme.colorScheme.tertiary, "Savings target " + Math.round(f * 100) + " percent reached")
                 Text(
@@ -124,7 +124,7 @@ private fun LimitsSection(state: BudgetsUiState, onNew: () -> Unit, onEdit: (Lim
                     AppIcon(R.drawable.ic_add, contentDescription = null, modifier = Modifier.size(18.dp)); Spacer(Modifier.width(4.dp)); Text("Limit")
                 }
             }
-            if (state.limits.isEmpty()) EmptyHint("No limits yet. A limit warns you when a category eats too much of your month.")
+            if (state.limits.isEmpty()) EmptyHint("Add a category limit to track spending and get a warning when you go over it.")
             state.limits.forEach { l ->
                 val over = l.progress.isOver
                 Column(
@@ -166,7 +166,7 @@ private fun GoalsSection(state: BudgetsUiState, onNew: () -> Unit, onFunds: (Sav
                     AppIcon(R.drawable.ic_add, contentDescription = null, modifier = Modifier.size(18.dp)); Spacer(Modifier.width(4.dp)); Text("Goal")
                 }
             }
-            if (state.goals.isEmpty()) EmptyHint("Give your savings a purpose: 'Emergency fund', 'New laptop', 'Trip'.")
+            if (state.goals.isEmpty()) EmptyHint("Name a goal, such as emergency savings or a new laptop, and set its target amount.")
             state.goals.forEach { g ->
                 val f = BudgetCalculator.goalProgress(g.saved, g.target)
                 val reached = f >= 1f
