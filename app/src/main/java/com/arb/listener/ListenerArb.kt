@@ -9,7 +9,7 @@ import com.arb.listener.service.ArbKeepAliveService
 import com.arb.listener.service.ListenerStatusTracker
 import com.arb.listener.worker.ListenerWatchdogScheduler
 
-/**
+/** ARB = automatic read budget
  * Entry point tunggal untuk modul ListenerARB.
  * Panggil ListenerArb.init(context, callback) di dalam Application.onCreate() aplikasi Anda.
  */
@@ -96,7 +96,11 @@ data class ListenerArbConfig(
         "token",
         "passcode",
         "pass phrase",
-        "access code"
+        "access code",
+        "persetujuan",
+        "approval",
+        "gagal",
+        "failed"
     )
 )
 

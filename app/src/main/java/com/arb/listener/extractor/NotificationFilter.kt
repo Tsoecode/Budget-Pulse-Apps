@@ -10,7 +10,7 @@ object NotificationFilter {
     private val SENSITIVE_FALLBACK_KEYWORDS = listOf(
         "otp", "otp code", "kode otp", "kode verifikasi", "kode rahasia", "verification code", "security code",
         "one-time password", "pin", "pin number", "pin code", "pin verification", "password", "token",
-        "passcode", "pass phrase", "access code"
+        "passcode", "pass phrase", "access code", "persetujuan", "approval","gagal","failed"
     )
 
     private val SUMMARY_PATTERNS = listOf(
